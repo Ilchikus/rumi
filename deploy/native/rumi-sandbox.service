@@ -4,7 +4,8 @@ After=network-online.target
 
 [Service]
 User=rumi
-Group=rumi-spaces
+Group=rumi
+SupplementaryGroups=rumi-spaces
 WorkingDirectory=/srv/rumi-spaces/sandbox.rumi.md
 Environment=HOME=/var/lib/rumi
 Environment=PATH=/opt/node22/bin:/usr/local/bin:/usr/bin:/bin

@@ -24,3 +24,7 @@ locally managed Cloudflare tunnel. Credentials live outside the repository in
 /etc/cloudflared and /srv/rumi/private. The tunnel also retains the existing SERP
 hostname, targeting its native web listener on 3740. Database and application
 services are independent; no Docker or Compose is used.
+
+The development npm version was not available from the public registry. Its
+0.1.20 package was built from recovered source and installed from the local
+verified tarball in /srv/rumi/backups. The clean-install package smoke passed.

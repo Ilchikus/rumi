@@ -1,5 +1,5 @@
 ---
-status: doing
+status: done
 type: docs
 milestone: later
 owner_layer: docs
@@ -25,11 +25,11 @@ Keep the deployed 0.1.17 runtime and 0.1.20 development documentation runtime pi
 
 ## Test Coverage
 
-- [ ] Canonical Markdown/assets and credential hash preservation.
-- [ ] Native CLI and service startup for each workspace.
-- [ ] Protected API rejects unauthenticated workspace access.
-- [ ] HTTPS public route and browser page checks.
-- [ ] All source disk-image sizes/mtimes unchanged and read-only views removed.
+- [x] Canonical Markdown/assets and credential hash preservation.
+- [x] Native CLI and service startup for each workspace.
+- [x] Protected API rejects unauthenticated workspace access.
+- [x] HTTPS public route and browser page checks.
+- [x] All source disk-image sizes/mtimes unchanged and read-only views removed.
 
 ## Out Of Scope
 
@@ -40,3 +40,26 @@ Git synchronization between the shared documents and application source.
 
 The requested domain workspaces are reachable through their existing access
 boundary, services start at boot, and migration verification is saved privately.
+
+## Verification
+
+Six workspace roots are deployed in /srv/rumi-spaces. Existing canonical files
+and assets match their source hashes; the latest Mac VSquad snapshot contains
+67 files. Five protected instances retain their original password-hash/user
+state and reject anonymous workspace API requests. The existing public sandbox
+retains its deliberate no-login mode.
+
+The 0.1.20 development runtime was built and packed from the recovered release
+source, then passed the native clean-install package smoke test. No npm release
+was published. Other workspaces retain the installed 0.1.17 package.
+
+The recovered Cloudflare tunnel is healthy with four edge connections. New
+proxied CNAMEs route vs.ilchik.com and dev.rumi.md; old hostnames remain aliases.
+Browser verification rendered password sign-in on both new hostnames. Public
+website/sandbox and the existing SERP login are reachable. The SERP route targets
+its direct native web listener to preserve the HTTPS forwarding information.
+
+Services are enabled at boot. The retired Mac Rumi launch agent is stopped and
+disabled, with its source copy retained for rollback. Native setup is documented
+in deploy/native/README.md. Workspace data and auth/tunnel credentials remain
+outside the repository.

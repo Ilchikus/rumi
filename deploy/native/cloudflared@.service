@@ -1,0 +1,15 @@
+[Unit]
+Description=Cloudflare Tunnel %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=cloudflared
+Group=cloudflared
+ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel --config /etc/cloudflared/%i.yml run
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,22 @@
+[Unit]
+Description=Rumi workspace %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=rumi
+Group=rumi-spaces
+WorkingDirectory=/srv/rumi-spaces/%i
+Environment=HOME=/var/lib/rumi
+Environment=PATH=/opt/node22/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=/srv/rumi/private/%i.env
+ExecStart=/opt/node22/bin/node ${RUMI_CLI} serve /srv/rumi-spaces/%i --host 127.0.0.1 --port ${RUMI_PORT} --auth password --auth-state /srv/rumi/private/%i.auth.json --secure-cookies --log-level info
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+KillMode=mixed
+UMask=0007
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

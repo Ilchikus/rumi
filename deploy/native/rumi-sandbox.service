@@ -1,0 +1,18 @@
+[Unit]
+Description=Rumi existing public sandbox
+After=network-online.target
+
+[Service]
+User=rumi
+Group=rumi-spaces
+WorkingDirectory=/srv/rumi-spaces/sandbox.rumi.md
+Environment=HOME=/var/lib/rumi
+Environment=PATH=/opt/node22/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/node22/bin/node /srv/rumi/runtime-0.1.17/node_modules/@rumi-md/server/dist/index.js serve /srv/rumi-spaces/sandbox.rumi.md --host 127.0.0.1 --port 3002 --auth none --log-level info
+Restart=on-failure
+RestartSec=5
+UMask=0007
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

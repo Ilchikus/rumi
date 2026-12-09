@@ -288,7 +288,10 @@ function imageCaptionFor(node: RootContent, next: RootContent | undefined): stri
   if (node.type !== "html" || next?.type !== "paragraph") return null
   const match = node.value.trim().match(/^<!--\s*caption="([^"]*)"\s*-->$/u)
   if (!match) return null
-  if (next.children.length !== 1 || next.children[0].type !== "image") return null
+  const only = next.children.length === 1 ? next.children[0] : null
+  const isImage = only?.type === "image"
+    || (only?.type === "link" && only.children.length === 1 && only.children[0].type === "image")
+  if (!isImage) return null
   const commentEnd = node.position?.end.line
   const imageStart = next.position?.start.line
   if (commentEnd !== undefined && imageStart !== undefined && imageStart !== commentEnd + 1) return null
@@ -368,13 +371,17 @@ function convertParagraph(node: Paragraph, schema: Schema): ProseMirrorNode | Pr
   if (schema.nodes.image && node.children.some((child) => child.type === "image" || (child.type === "link" && child.children.some((nested) => nested.type === "image")))) {
     const blocks: ProseMirrorNode[] = []
     let text: MdastPhrasingContent[] = []
+    // Spaces and line breaks at the edges of a text run only separate it from
+    // the neighbouring images; a run made of nothing else is not a paragraph.
+    const isSeparator = (child: MdastPhrasingContent) =>
+      child.type === "break" || (child.type === "text" && !child.value.trim())
     const flush = () => {
+      while (text.length && isSeparator(text[0])) text.shift()
+      while (text.length && isSeparator(text[text.length - 1])) text.pop()
       if (text[0]?.type === "text") text[0] = { ...text[0], value: text[0].value.trimStart() }
       const last = text.length - 1
       if (text[last]?.type === "text") text[last] = { ...text[last], value: text[last].value.trimEnd() }
-      if (text.some((child) => child.type !== "text" || child.value.trim())) {
-        blocks.push(schema.nodes.paragraph.create(null, convertInlineContent(text, schema)))
-      }
+      if (text.length) blocks.push(schema.nodes.paragraph.create(null, convertInlineContent(text, schema)))
       text = []
     }
     for (const child of node.children) {

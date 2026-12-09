@@ -45,7 +45,24 @@ const PLUS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14"
 
 const HOVER_ZONE = 64
 const HANDLE_OFFSET = 28
-const ADD_BUTTON_OFFSET = 52
+/** How far the hover controls (add button, then grip) reach left of the editor content. */
+export const BLOCK_HOVER_CONTROLS_WIDTH = 52
+const ADD_BUTTON_OFFSET = BLOCK_HOVER_CONTROLS_WIDTH
+/**
+ * Tailwind's `sm` breakpoint. Narrower screens have no room for the hover
+ * controls in the page gutter, and touch screens have no hover anyway.
+ */
+export const BLOCK_HOVER_CONTROLS_MEDIA_QUERY = "(min-width: 640px)"
+
+type MatchMedia = (query: string) => { matches: boolean }
+
+export function blockHoverControlsEnabled(
+  matchMedia: MatchMedia | undefined = typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia.bind(window)
+    : undefined
+): boolean {
+  return matchMedia ? matchMedia(BLOCK_HOVER_CONTROLS_MEDIA_QUERY).matches : true
+}
 const AREA_SELECT_DRAG_THRESHOLD = 3
 export const AREA_SELECT_SCROLL_ZONE = 100
 const AREA_SELECT_MAX_SCROLL_SPEED = 24
@@ -79,6 +96,16 @@ export function blockDragScrollVelocity(pointerY: number, top: number, bottom: n
   const distance = Math.min(pointerY - top, bottom - pointerY) / height
   const speed = distance <= 0.05 ? 720 : distance <= 0.10 ? 360 : 0
   return pointerY < (top + bottom) / 2 ? -speed : speed
+}
+
+/** Whether a document `dragleave` means the pointer left the window, not just an element. */
+export function dragLeftWindow(
+  event: { relatedTarget: EventTarget | null; clientX: number; clientY: number },
+  viewport: { width: number; height: number }
+): boolean {
+  if (event.relatedTarget !== null) return false
+  return event.clientX <= 0 || event.clientY <= 0 ||
+    event.clientX >= viewport.width || event.clientY >= viewport.height
 }
 
 export function areaSelectionScrollVelocity(
@@ -612,6 +639,10 @@ class BlockDragHandleView {
 
   private handleMouseMove = (e: MouseEvent) => {
     if (this.draggedBlock !== null) return
+    if (!blockHoverControlsEnabled()) {
+      if (this.hoveredBlock !== null) this.hideHandle()
+      return
+    }
 
     // Keep the controls visible while moving between the block, add button, and grip.
     if (this.handle.contains(e.target as Node) || this.addButton.contains(e.target as Node)) {
@@ -1194,6 +1225,7 @@ class BlockDragHandleView {
 
   private positionHandle() {
     if (this.hoveredBlock === null) return
+    if (!blockHoverControlsEnabled()) { this.hideHandle(); return }
     const dom = this.view.nodeDOM(this.hoveredBlock.pos)
     if (!dom || !(dom instanceof HTMLElement)) { this.hideHandle(); return }
     if (
@@ -1784,6 +1816,7 @@ class BlockDragHandleView {
 
     document.addEventListener("dragend", this.onDragEnd)
     document.addEventListener("dragover", this.onDragOver)
+    document.addEventListener("dragleave", this.onDragLeave)
     document.addEventListener("drop", this.onDrop)
   }
 
@@ -1804,7 +1837,18 @@ class BlockDragHandleView {
       this.handle.style.left = `${editorRect.left - (wrapperRect?.left ?? 0) - HANDLE_OFFSET}px`
     }
 
-    const target = this.getDropTarget(e.clientY)
+    this.updateDropTarget(e.clientX, e.clientY)
+  }
+
+  // Leaving the window ends edge auto-scroll: dragover stops arriving, and the
+  // last pointer position would otherwise keep scrolling the page.
+  private onDragLeave = (e: DragEvent) => {
+    if (dragLeftWindow(e, { width: window.innerWidth, height: window.innerHeight })) this.stopDragScroll()
+  }
+
+  /** Point the drop indicator at the block gap (and list indent) under the pointer. */
+  private updateDropTarget(clientX: number, clientY: number) {
+    const target = this.getDropTarget(clientY)
     if (!target) {
       this.dropIndicator.style.display = "none"
       this.headingHighlight.style.display = "none"
@@ -1821,7 +1865,7 @@ class BlockDragHandleView {
         const editorRect = this.view.dom.getBoundingClientRect()
         const previousBlock = this.getPreviousListBlockGeometry(target.insertPos)
         this.targetIndent = listDropIndent({
-          pointerX: e.clientX,
+          pointerX: clientX,
           editorLeft: editorRect.left,
           editorWidth: editorRect.width,
           targetBlockLeft: previousBlock?.left ?? editorRect.left,
@@ -1856,8 +1900,7 @@ class BlockDragHandleView {
       const delta = velocity * elapsed
       if (this.scrollParent) this.scrollParent.scrollTop += delta
       else window.scrollBy(0, delta)
-      const target = this.getDropTarget(this.dragScrollPointer.y)
-      if (target) this.showDropIndicator(target)
+      this.updateDropTarget(this.dragScrollPointer.x, this.dragScrollPointer.y)
     }
     this.dragScrollFrame = requestAnimationFrame(this.runDragScroll)
   }
@@ -2240,6 +2283,7 @@ class BlockDragHandleView {
     }
     document.removeEventListener("dragend", this.onDragEnd)
     document.removeEventListener("dragover", this.onDragOver)
+    document.removeEventListener("dragleave", this.onDragLeave)
     document.removeEventListener("drop", this.onDrop)
 
     // Clear multi-block selection after drag-n-drop
@@ -2326,6 +2370,7 @@ class BlockDragHandleView {
     }
     document.removeEventListener("dragend", this.onDragEnd)
     document.removeEventListener("dragover", this.onDragOver)
+    document.removeEventListener("dragleave", this.onDragLeave)
     document.removeEventListener("drop", this.onDrop)
   }
 }

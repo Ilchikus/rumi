@@ -16,6 +16,12 @@
 - [x] add table of contents (in-source or front end only?) ([task](Tasks/M07-061-document-outline.md))
 - [x] on internal link hover, show page preview: title, props, content excerpt ([task](Tasks/M07-062-internal-link-previews.md))
 - [x] Support links to page headings via `#heading` anchors ([task](Tasks/M07-063-heading-anchor-links.md))
+- [x] internal link hover card has no background ([task](Tasks/M07-062-internal-link-previews.md))
+- [x] hover over a heading link: title shows page and heading, excerpt starts at the linked heading ([task](Tasks/M07-062-internal-link-previews.md))
+- [x] move table of contents into the top bar: button before the page menu, opens a dropdown ([task](Tasks/M07-061-document-outline.md))
+- [x] table of contents: vertical guide lines for nested headings, like lists ([task](Tasks/M07-061-document-outline.md))
+- [x] block grip and + button too close to or outside the screen edge on narrow editors; keep the gutter, hide them below sm ([task](Tasks/M07-064-hover-controls-gutter.md))
+- [x] PDF embeds look bad: lightweight inline preview ([task](Tasks/M07-065-pdf-embed-preview.md))
 
 ## Backlog
 

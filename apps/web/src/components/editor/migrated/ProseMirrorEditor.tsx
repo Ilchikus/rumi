@@ -14,7 +14,7 @@ import { history } from "prosemirror-history"
 import { baseKeymap } from "prosemirror-commands"
 import { keymap } from "prosemirror-keymap"
 import { schema } from "./schema"
-import { documentOutlinePlugin } from "./plugins/documentOutline"
+import { documentOutlinePlugin, type DocumentOutlineEntry } from "./plugins/documentOutline"
 import { internalLinkPreviewPlugin } from "./plugins/internalLinkPreview"
 import { restoreTableWidths, tableWidthMemoryPlugin, tableWidthStorageKey } from "./tableWidthMemory"
 import { buildKeymap } from "./keymap"
@@ -102,6 +102,8 @@ export interface RumiBlockEditorProps {
   presentation?: PagePresentation | undefined
   onImageResize?: ((imageSrc: string, widthPx: number) => void | Promise<void>) | undefined
   onImageAlignmentChange?: ((imageSrc: string, alignment: ImageAlignment) => void | Promise<void>) | undefined
+  /** Receives the live heading outline, and null when this editor closes. */
+  onOutlineChange?: (headings: readonly DocumentOutlineEntry[] | null) => void
   onDirty: () => void
 }
 
@@ -126,6 +128,7 @@ function ProseMirrorEditor(
     presentation,
     onImageResize,
     onImageAlignmentChange,
+    onOutlineChange,
     onDirty
   },
   ref
@@ -147,6 +150,8 @@ function ProseMirrorEditor(
   onImageResizeRef.current = onImageResize
   const onImageAlignmentChangeRef = useRef(onImageAlignmentChange)
   onImageAlignmentChangeRef.current = onImageAlignmentChange
+  const onOutlineChangeRef = useRef(onOutlineChange)
+  onOutlineChangeRef.current = onOutlineChange
   const imagePresentationEnabled = Boolean(onImageResize || onImageAlignmentChange)
   // RAF handle for deferred serializeMarkdown — avoids blocking the synchronous keystroke path
   const serializeRafRef = useRef<number | null>(null)
@@ -197,7 +202,7 @@ function ProseMirrorEditor(
     const state = EditorState.create({
       doc,
       plugins: [
-        documentOutlinePlugin(),
+        documentOutlinePlugin({ onHeadingsChange: (headings) => onOutlineChangeRef.current?.(headings) }),
         collapsibleHeadingsPlugin(collapsedHeadingsStorageKey(workspaceKey, documentKey)),
         inlineCodeInputSessionPlugin(schema),
         buildInputRules(schema),

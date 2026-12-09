@@ -6,7 +6,7 @@ areas:
   - files
 impact: medium
 created: 2026-11-03
-updated: 2026-11-03
+updated: 2026-12-09
 ---
 # Derive The Document Outline In The Frontend
 
@@ -20,8 +20,19 @@ hyphens, and numeric suffixes for duplicates and collisions. Empty headings use 
 Heading IDs are derived DOM attributes, never required IDs in files. Heading renames naturally change
 their anchor; cross-file repair of heading renames is outside this release.
 
+The outline is an **On this page** dropdown in the workspace header, placed before the page actions
+menu so the header keeps two controls on each side of the address bar. Headings are indented by
+level relative to the page's shallowest heading, with one vertical guide per nesting level like
+editor list guides. The control is disabled when the page has no
+headings and absent without an open page editor; the outline is not rendered inside the page. The
+editor reports its outline to the header through a callback rather than shared global state, so the
+read-only Trash preview never drives it.
+
 Opening a fragment reveals the heading's collapsed ancestors and scrolls it into view without
-changing document content. Same-page links, cross-page links, new-tab URLs and cold deep links use
+changing document content. The app tells the editor to navigate only once the routed page is on
+screen, so the page being left never jumps to (or expands) a heading of its own. Back and Forward
+between entries of the same page that differ only by fragment keep the open page instead of
+reloading it, so unsaved edits are never replaced by the saved copy. Same-page links, cross-page links, new-tab URLs and cold deep links use
 the same fragment format.
 
 Markdown table widths are also presentation state. The existing ProseMirror resizing attributes

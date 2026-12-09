@@ -37,7 +37,7 @@ import {
 } from "../platform"
 import {
   isExternalLinkHref,
-  isLinkDestination,
+  isPrefillableLinkDestination,
   normalizeLinkHref
 } from "../linkHref"
 import { linkRangeAtSelection } from "../linkSelection"
@@ -776,7 +776,7 @@ export function selectionToolbarPlugin(
           const selectedText = !blockSelection && !empty
             ? editorView.state.doc.textBetween(from, to, " ").trim()
             : ""
-          linkInput.value = caretLink?.href ?? (isLinkDestination(selectedText) ? selectedText : "")
+          linkInput.value = caretLink?.href ?? (isPrefillableLinkDestination(selectedText) ? selectedText : "")
           updateLinkSuggestions()
           linkTextInput.value = savedSelection.existingText ?? ""
           linkTextInput.style.display = savedSelection.existingText === null

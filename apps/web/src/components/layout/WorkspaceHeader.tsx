@@ -22,6 +22,7 @@ import type {
 } from "../workspace/WorkspaceItemMenu";
 import { EDITOR_ADDRESS_BAR_CONTAINER_CLASS } from "./EditorPageLayout";
 import { EditorHeaderIconButton } from "./EditorHeaderIconButton";
+import { PageOutlineMenu, type PageOutlineHeading } from "./PageOutlineMenu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../ui/dropdown-menu";
 
 interface WorkspaceHeaderProps {
@@ -43,6 +44,9 @@ interface WorkspaceHeaderProps {
   onChangeIcon: (node: WorkspaceNode) => void;
   onMoveToTrash: (node: WorkspaceNode) => Promise<boolean>;
   leadingControls: ReactNode;
+  /** Headings of the open page editor; null when no page editor is open. */
+  outline?: readonly PageOutlineHeading[] | null;
+  onNavigateHeading?: (id: string) => void;
 }
 
 export interface WorkspaceBreadcrumb {
@@ -70,7 +74,9 @@ export function WorkspaceHeader({
   onSeeRevisions,
   onChangeIcon,
   onMoveToTrash,
-  leadingControls
+  leadingControls,
+  outline = null,
+  onNavigateHeading
 }: WorkspaceHeaderProps): ReactElement {
   const breadcrumbs = useMemo(
     () => workspaceBreadcrumbs(workspaceName, tree, selection, systemView),
@@ -185,7 +191,10 @@ export function WorkspaceHeader({
 
         </div>
 
-        <div className="flex justify-end" data-rumi-header-actions="">
+        <div className="flex items-center justify-end gap-1" data-rumi-header-actions="">
+          {!systemView && outline && onNavigateHeading && (
+            <PageOutlineMenu headings={outline} onNavigate={onNavigateHeading} />
+          )}
           {hasActiveNodeActions && activeNode && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

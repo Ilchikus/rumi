@@ -119,6 +119,58 @@ describe("workspace breadcrumb context actions", () => {
     expect(onPinnedChange).toHaveBeenCalledWith(page, true);
   });
 
+  it("lists page headings before File actions and navigates to the chosen one", async () => {
+    const onNavigateHeading = vi.fn();
+    await renderHeader({
+      outline: [
+        { id: "intro", title: "Intro", level: 2 },
+        { id: "details", title: "Details", level: 3 },
+        { id: "fine-print", title: "Fine print", level: 4 }
+      ],
+      onNavigateHeading
+    });
+    const actions = container!.querySelector<HTMLElement>("[data-rumi-header-actions]")!;
+    expect(Array.from(actions.querySelectorAll("button")).map((button) => button.getAttribute("aria-label")))
+      .toEqual(["On this page", "File actions"]);
+    const trigger = actions.querySelector<HTMLElement>('[aria-label="On this page"]')!;
+
+    await dispatchMouse(trigger, "pointerdown", { button: 0 });
+    await dispatchMouse(trigger, "click", { button: 0 });
+    expect(menuLabels()).toEqual(["Intro", "Details", "Fine print"]);
+    const guides = (label: string) => Array.from(
+      menuItem(label).querySelectorAll<HTMLElement>("[data-rumi-page-outline-guide]")
+    ).map((guide) => guide.style.left);
+    expect(menuItem("Intro").style.paddingLeft).toBe("0.5rem");
+    expect(guides("Intro")).toEqual([]);
+    expect(menuItem("Details").style.paddingLeft).toBe("1.5rem");
+    expect(guides("Details")).toEqual(["0.875rem"]);
+    expect(menuItem("Fine print").style.paddingLeft).toBe("2.5rem");
+    expect(guides("Fine print")).toEqual(["0.875rem", "1.875rem"]);
+    expect(menuItem("Fine print").querySelector("[data-rumi-page-outline-guide]")?.getAttribute("aria-hidden"))
+      .toBe("true");
+    await dispatchKey(menuItem("Details"), "Enter");
+
+    expect(onNavigateHeading).toHaveBeenCalledTimes(1);
+    expect(onNavigateHeading).toHaveBeenCalledWith("details");
+  });
+
+  it("disables the outline for a page without headings and hides it without a page editor", async () => {
+    await renderHeader({ outline: [], onNavigateHeading: () => undefined });
+    const trigger = container!.querySelector<HTMLButtonElement>('[aria-label="On this page"]')!;
+    expect(trigger.disabled).toBe(true);
+    expect(trigger.title).toBe("No headings on this page");
+
+    act(() => root?.unmount());
+    container?.remove();
+    await renderHeader({ outline: null, onNavigateHeading: () => undefined });
+    expect(container!.querySelector('[aria-label="On this page"]')).toBeNull();
+
+    act(() => root?.unmount());
+    container?.remove();
+    await renderHeader({ outline: [{ id: "a", title: "A", level: 2 }], onNavigateHeading: () => undefined, systemView: "settings" });
+    expect(container!.querySelector('[aria-label="On this page"]')).toBeNull();
+  });
+
   it("keeps system breadcrumb labels inert", async () => {
     await renderHeader({ systemView: "uploads" });
     const uploads = Array.from(container!.querySelectorAll("span"))

@@ -191,6 +191,22 @@ describe("live editor Markdown round trips", () => {
     ].join("\n"))
   })
 
+  it("keeps the caption of a linked image across save and reload", () => {
+    const markdown = "<!-- caption=\"Cover\" -->\n[![Cover](.assets/cover.png)](https://rumi.md)\n"
+    const parsed = parseMarkdown(markdown, schema)
+
+    expect(parsed.firstChild?.attrs).toMatchObject({ caption: "Cover", href: "https://rumi.md" })
+    expect(serializeMarkdown(parsed)).toBe(markdown)
+  })
+
+  it("does not turn a line break between images into an empty paragraph", () => {
+    const parsed = parseMarkdown("![a](a.png)  \n![b](b.png)\nText after  \n![c](c.png)\n", schema)
+
+    expect(parsed.content.content.map((node) => node.type.name)).toEqual(["image", "image", "paragraph", "image"])
+    expect(parsed.child(2).textContent).toBe("Text after")
+    expect(serializeMarkdown(parsed)).toBe("![a](a.png)\n\n![b](b.png)\n\nText after\n\n![c](c.png)\n")
+  })
+
   it("reads link paths with one level of parentheses", () => {
     const parsed = parseMarkdown("See [plan](Plans/Plan (draft).md)\n", schema)
     const link = parsed.firstChild?.content.content

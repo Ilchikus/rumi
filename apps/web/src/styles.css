@@ -25,6 +25,7 @@
     --border: 0 0% 90%;
     --input: 0 0% 83%;
     --ring: var(--primary);
+    --popover: var(--background);
     --popover-foreground: var(--foreground);
     --highlight-background: hsl(48 96% 53% / 0.3);
     --selection-background: hsl(199 89% 48% / 0.14);
@@ -56,6 +57,7 @@
     --border: 0 0% 32.2%;
     --input: 0 0% 45.1%;
     --ring: var(--primary);
+    --popover: var(--background);
     --highlight-background: hsl(48 96% 53% / 0.2);
     --selection-background: hsl(199 89% 48% / 0.22);
     --selection-strong: hsl(198 93% 60% / 0.58);

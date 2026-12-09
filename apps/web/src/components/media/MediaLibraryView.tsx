@@ -30,7 +30,9 @@ import {
   DropdownMenuTrigger
 } from "../ui/dropdown-menu";
 import { Input } from "../ui/input";
-import { assetEndpointUrl } from "../../lib/mediaAssets";
+import { assetEndpointUrl, formatAssetSize } from "../../lib/mediaAssets";
+
+export { formatAssetSize };
 
 type MediaLoadState = "idle" | "loading" | "error";
 
@@ -236,19 +238,6 @@ export function MediaLibraryView({
       </Dialog>
     </EditorPageLayout>
   );
-}
-
-export function formatAssetSize(size: number): string {
-  if (!Number.isFinite(size) || size < 0) return "Unknown size";
-  if (size < 1024) return `${size} B`;
-  const units = ["KB", "MB", "GB"] as const;
-  let value = size / 1024;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIndex]}`;
 }
 
 export function formatAssetModifiedAt(value: string): string {

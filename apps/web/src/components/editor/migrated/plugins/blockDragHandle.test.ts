@@ -8,11 +8,16 @@ import {
   areaSelectionBounds,
   areaSelectionScrollVelocity,
   areaSelectionUpdate,
+  BLOCK_HOVER_CONTROLS_MEDIA_QUERY,
+  BLOCK_HOVER_CONTROLS_WIDTH,
   blockDragHandleKey,
   blockDragHandlePlugin,
+  blockHoverControlsEnabled,
   contiguousBlockRange,
+  dragLeftWindow,
   withListChildren
 } from "./blockDragHandle"
+import { EDITOR_ADDRESS_BAR_CONTAINER_CLASS, EDITOR_PAGE_CONTAINER_CLASS } from "../../../layout/EditorPageLayout"
 import {
   BLOCK_CONTEXT_MENU_INTENT_META,
   blockHandleSelectionMode,
@@ -159,6 +164,36 @@ describe("selected-block handle menu trigger", () => {
       contextMenuIntent: "toggle",
       contextMenuIntentRevision: 2
     })
+  })
+
+  it("stops edge auto-scroll only when a drag leaves the window", () => {
+    const viewport = { width: 1200, height: 800 }
+    expect(dragLeftWindow({ relatedTarget: null, clientX: 600, clientY: 0 }, viewport)).toBe(true)
+    expect(dragLeftWindow({ relatedTarget: null, clientX: 600, clientY: 800 }, viewport)).toBe(true)
+    expect(dragLeftWindow({ relatedTarget: null, clientX: -4, clientY: 300 }, viewport)).toBe(true)
+    // Leaving one element for another, or an element reported without a related
+    // target (Safari) while the pointer is still inside, keeps scrolling.
+    expect(dragLeftWindow({ relatedTarget: {} as EventTarget, clientX: 600, clientY: 0 }, viewport)).toBe(false)
+    expect(dragLeftWindow({ relatedTarget: null, clientX: 600, clientY: 20 }, viewport)).toBe(false)
+  })
+
+  it("keeps the hover controls inside the page gutter and turns them off below sm", () => {
+    for (const container of [EDITOR_PAGE_CONTAINER_CLASS, EDITOR_ADDRESS_BAR_CONTAINER_CLASS]) {
+      // One gutter from sm upwards: a wider breakpoint must not shrink it again.
+      expect(container.match(/\b(?:md|lg|xl|2xl):px-/g)).toBeNull()
+      const gutter = Number(/\bsm:px-(\d+)\b/.exec(container)?.[1]) * 4
+      expect(gutter - BLOCK_HOVER_CONTROLS_WIDTH).toBeGreaterThanOrEqual(12)
+    }
+
+    expect(BLOCK_HOVER_CONTROLS_MEDIA_QUERY).toBe("(min-width: 640px)")
+    const queries: string[] = []
+    const matchMedia = (matches: boolean) => (query: string) => {
+      queries.push(query)
+      return { matches }
+    }
+    expect(blockHoverControlsEnabled(matchMedia(true))).toBe(true)
+    expect(blockHoverControlsEnabled(matchMedia(false))).toBe(false)
+    expect(queries).toEqual([BLOCK_HOVER_CONTROLS_MEDIA_QUERY, BLOCK_HOVER_CONTROLS_MEDIA_QUERY])
   })
 
   it("keeps an 8px gap between the selected-block menu and editor content", () => {

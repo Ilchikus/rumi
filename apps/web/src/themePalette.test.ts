@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const styles = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
@@ -79,5 +79,19 @@ describe("release theme palette", () => {
     expect(settingsView).toContain("rumi-checkbox");
     expect(databaseView).not.toContain("accent-primary");
     expect(settingsView).not.toContain("accent-primary");
+  });
+
+  it("defines every theme token that source wraps in hsl(var(--token))", () => {
+    const root = new URL("./", import.meta.url);
+    const sources = readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.(?:css|tsx?)$/u.test(file) && !/\.test\.tsx?$/u.test(file))
+      .map((file) => readFileSync(new URL(file, root), "utf8"));
+    const used = new Set(sources.flatMap((source) =>
+      Array.from(source.matchAll(/hsl\(var\((--[\w-]+)\)/gu), (match) => match[1]!)
+    ));
+    const defined = new Set(Array.from(styles.matchAll(/^\s*(--[\w-]+):/gmu), (match) => match[1]!));
+    expect(used.size).toBeGreaterThan(10);
+    expect([...used].filter((token) => !defined.has(token))).toEqual([]);
+    expect(styles.match(/--popover: var\(--background\);/gu)).toHaveLength(2);
   });
 });

@@ -74,6 +74,9 @@ outline on hover; while closed, it is outlined and fills instantly on hover.
   `- [x]`. Empty task source lines have no trailing space.
 - Handles use one fixed editor-gutter X-axis even when list content is indented. The editor and the
   gutter to its left both activate the corresponding block handle.
+- From Tailwind's `sm` breakpoint (640 px) the page keeps a 64-pixel side gutter, so the add button
+  and grip (reaching 52 px left of the content) stay on screen with 12 px to spare at any editor
+  width. Below `sm` the hover add button and grip are not shown.
 - Heading collapse mode and Mermaid view mode are presentation state, not document data.
 - The editor does not call filesystem or Electron APIs. Workspace assets go through runtime/API
   commands, so other clients can implement the same behavior.
@@ -100,18 +103,32 @@ filesystem write.
 ## Desktop Editor Release 0.1.20
 
 - Dragging a block within the outer 10% of the editor viewport scrolls at 360 px/s; the outer 5%
-  uses 720 px/s. Both edges work, animation is time-based, and drop/dragend/destruction stop it.
+  uses 720 px/s. Both edges work, animation is time-based, and drop/dragend/destruction stop it,
+  as does the pointer leaving the window. Scrolling re-targets the drop indicator with the same
+  same-position and list-indent rules as pointer movement.
 - Mod+; inserts the local date, Mod+Shift+; inserts local date and minute-resolution time, and both
   consume browser defaults. Each insertion uses ordinary editor history.
-- A selected recognized destination prefills and fully selects the link URL field. Existing page
-  destinations remain internal; scheme-less web domains normalize through the existing link rules.
-- Code/Mermaid Enter exits on the trailing empty line, while Shift+Enter remains literal code and
-  Mod+Enter exits immediately. Triple click selects a source line even for single-line code.
+- A selected recognized destination prefills and fully selects the link URL field: a web address,
+  a `mailto:` address, an explicit page path (`./`, `../`, `/`, `#` or `.md`). Ordinary words such
+  as `and/or` do not prefill. Existing page destinations remain internal; scheme-less web domains
+  normalize through the existing link rules.
+- Code/Mermaid Enter exits on the trailing empty line after code; in a new, empty block it adds a
+  line. Shift+Enter remains literal code and Mod+Enter exits immediately. Triple click selects a source line even for single-line code.
 - Table cells retain ProseMirror's `colwidth` attribute. Browser-local per-page table memory restores
   it across opening; Markdown serialization omits widths.
-- The live On this page navigation, duplicate-safe heading fragments and collapsed-section reveal
-  follow [Decision 027](../Decisions/027-derived-document-outline.md).
+- The live On this page dropdown in the workspace header, with list-style guides for nested
+  headings, duplicate-safe heading fragments and collapsed-section reveal follow
+  [Decision 027](../Decisions/027-derived-document-outline.md).
 - Two editable columns follow [Decision 028](../Decisions/028-explicit-two-column-source.md).
+- PDF embeds show the PDF inline in the browser's own viewer below a compact header with the
+  file's type and size and an **Open** action, following
+  [Decision 029](../Decisions/029-native-pdf-preview.md). Missing files, other file types, other
+  origins and browsers without an inline viewer show only the header. Block drags, marquee
+  selection and file drops continue across the preview.
 - Hovering an internal link for 400 ms requests the target through the existing page API and shows
   title, up to five properties and a plain 280-character excerpt. Leaving, editing, scrolling or
   destroying the editor invalidates pending responses. Failed or external destinations show no card.
+  A destination with a heading fragment titles the card `Page › Heading` and takes the excerpt from
+  that heading's section; an unknown fragment shows the ordinary page preview. A same-page `#heading`
+  link previews the live document, unsaved edits included, without a request, and shows no card
+  when no heading matches.

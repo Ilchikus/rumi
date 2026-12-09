@@ -1427,42 +1427,37 @@
 
 .prosemirror-editor .ProseMirror .file-card {
   border: 1px solid hsl(var(--border));
-  border-radius: 12px;
+  border-radius: 10px;
   overflow: hidden;
   background: hsl(var(--background));
 }
 
 .prosemirror-editor .ProseMirror .file-card-header {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border-bottom: 1px solid hsl(var(--border));
-}
-
-.prosemirror-editor .ProseMirror .file-card-info {
-  min-width: 0;
-  flex: 1;
-}
-
-.prosemirror-editor .ProseMirror .file-card-title-row {
-  display: flex;
   align-items: center;
-  gap: 8px;
-  min-width: 0;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 6px 6px 12px;
 }
 
 .prosemirror-editor .ProseMirror .file-card-icon {
   display: inline-flex;
-  color: hsl(var(--muted-foreground));
   flex: 0 0 auto;
+  color: hsl(var(--muted-foreground));
+}
+
+.prosemirror-editor .ProseMirror .file-card-info {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
 }
 
 .prosemirror-editor .ProseMirror .file-card-title {
-  display: block;
+  min-width: 0;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   color: hsl(var(--foreground));
   white-space: nowrap;
   overflow: hidden;
@@ -1470,27 +1465,36 @@
 }
 
 .prosemirror-editor .ProseMirror .file-card-meta {
-  margin-top: 4px;
-  font-size: 13px;
+  flex: 0 0 auto;
+  font-size: 12px;
   color: hsl(var(--muted-foreground));
+  white-space: nowrap;
+}
+
+.prosemirror-editor .ProseMirror figure.file-block[data-state="missing"] .file-card-meta,
+.prosemirror-editor .ProseMirror figure.file-block[data-state="error"] .file-card-meta {
+  color: hsl(var(--destructive));
 }
 
 .prosemirror-editor .ProseMirror .file-open-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 8px;
-  background: hsl(var(--background));
-  color: hsl(var(--foreground));
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
   font-size: 13px;
   cursor: pointer;
   flex: 0 0 auto;
+  transition: background 150ms, color 150ms;
 }
 
 .prosemirror-editor .ProseMirror .file-open-btn:hover:not(:disabled) {
   background: hsl(var(--accent));
+  color: hsl(var(--foreground));
 }
 
 .prosemirror-editor .ProseMirror .file-open-btn:disabled {
@@ -1498,30 +1502,26 @@
   cursor: default;
 }
 
+/* The PDF preview is the browser's own viewer in a same-origin frame. */
 .prosemirror-editor .ProseMirror .file-preview {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 180px;
-  padding: 16px;
-  background:
-    linear-gradient(180deg, hsl(var(--muted) / 0.55), hsl(var(--background)));
+  border-top: 1px solid hsl(var(--border));
+  background: hsl(var(--muted));
 }
 
-.prosemirror-editor .ProseMirror .file-preview-image {
+.prosemirror-editor .ProseMirror .file-preview[hidden] {
+  display: none;
+}
+
+.prosemirror-editor .ProseMirror .file-pdf-frame {
   display: block;
-  max-width: 100%;
-  height: auto;
-  border-radius: 8px;
-  box-shadow: 0 12px 24px hsl(0 0% 0% / 0.12);
-  background: hsl(var(--background));
+  width: 100%;
+  height: clamp(320px, 75vh, 640px);
+  border: 0;
 }
 
-.prosemirror-editor .ProseMirror .file-preview-empty {
-  text-align: center;
-  color: hsl(var(--muted-foreground));
-  font-size: 14px;
-  padding: 28px 16px;
+/* Presses and drags that start in the app pass over the frame (see fileNodeView). */
+:root[data-rumi-pointer-gesture] .prosemirror-editor .file-pdf-frame {
+  pointer-events: none;
 }
 
 /* Mermaid Diagrams */
@@ -1692,21 +1692,7 @@
   caret-color: hsl(var(--foreground));
 }
 
-.rumi-document-outline {
-  margin: 24px 0;
-  max-width: 240px;
-  font-size: 12px;
-  color: hsl(var(--muted-foreground));
-}
-.rumi-document-outline[hidden] { display: none; }
-.rumi-document-outline summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
-.rumi-document-outline ol { list-style: none; margin: 4px 0; padding: 0; max-height: 65vh; overflow-y: auto; }
-.rumi-document-outline a { display: block; padding: 5px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rumi-document-outline a:hover, .rumi-document-outline a:focus-visible { color: hsl(var(--foreground)); }
 [data-heading-anchor] { scroll-margin-top: 96px; }
-@media (min-width: 1400px) {
-  .rumi-document-outline { position: fixed; right: 24px; top: 112px; width: 180px; margin: 0; }
-}
 
 .rumi-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; margin: 12px 0; }
 .rumi-column { min-width: 0; padding: 4px 0; }
@@ -1716,6 +1702,7 @@
 .rumi-link-preview { position: fixed; z-index: 150; width: 320px; max-width: calc(100vw - 16px); padding: 16px; background: hsl(var(--popover)); color: hsl(var(--popover-foreground)); border: 1px solid hsl(var(--border)); border-radius: 8px; box-shadow: 0 4px 16px #0002; font-size: 13px; pointer-events: none; overflow-wrap: anywhere; }
 .rumi-link-preview[hidden] { display: none; }
 .rumi-link-preview strong { display: block; font-size: 15px; }
+.rumi-link-preview-separator { color: hsl(var(--muted-foreground)); font-weight: 400; }
 .rumi-link-preview p { margin: 10px 0 0; color: hsl(var(--muted-foreground)); }
 .rumi-link-preview dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 4px 12px; margin: 10px 0; }
 .rumi-link-preview dt { color: hsl(var(--muted-foreground)); }

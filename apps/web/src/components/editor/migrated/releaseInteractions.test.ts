@@ -44,6 +44,12 @@ it.each(["code_block", "mermaid"])("exits %s on its trailing empty line in one u
   expect(state.doc.textContent).toBe("one\n")
 })
 
+it("retains Enter as code input in a new, empty code block", () => {
+  const doc = schema.nodes.doc!.create(null, schema.nodes.code_block!.create())
+  const state = EditorState.create({ doc, selection: TextSelection.create(doc, 1) })
+  expect(exitCodeOnEmptyLine(state)).toBe(false)
+})
+
 it("retains Enter as code input when the last line is nonempty", () => {
   const doc = parseMarkdown("```html\n<div>hi</div>\n```", schema)
   const state = EditorState.create({ doc, selection: TextSelection.create(doc, doc.firstChild!.content.size + 1) })
@@ -83,20 +89,27 @@ describe("document outline", () => {
     const ids = documentHeadings(doc).map((heading) => heading.id)
     expect(ids).toEqual(["hello", "hello-1", "hello-1-1", "привет-мир", "section"])
   })
-  it("updates the outline live and reveals collapsed ancestors without changing Markdown", () => {
+  it("reports the outline live and reveals collapsed ancestors without changing Markdown", () => {
     const host = document.createElement("div"); host.className = "prosemirror-editor-wrapper"; document.body.append(host)
-    const view = new EditorView(host, { state: EditorState.create({ doc: parseMarkdown("# Parent\n\n## Child\n\nBody", schema), plugins: [documentOutlinePlugin(), collapsibleHeadingsPlugin()] }) })
+    const onHeadingsChange = vi.fn()
+    const view = new EditorView(host, { state: EditorState.create({ doc: parseMarkdown("# Parent\n\n## Child\n\nBody", schema), plugins: [documentOutlinePlugin({ onHeadingsChange }), collapsibleHeadingsPlugin()] }) })
     views.push(view)
+    expect(onHeadingsChange).toHaveBeenLastCalledWith([{ id: "parent", title: "Parent", level: 1 }, { id: "child", title: "Child", level: 2 }])
+    expect(host.querySelector("nav")).toBeNull()
     const before = serializeMarkdown(view.state.doc)
     view.dispatch(view.state.tr.setMeta(collapsibleHeadingsKey, { collapsed: new Set([0]) }))
     expect(navigateToHeading(view, "#child")).toBe(true)
     expect(collapsibleHeadingsKey.getState(view.state)?.collapsed.size).toBe(0)
     expect(serializeMarkdown(view.state.doc)).toBe(before)
-    expect(host.querySelector('nav[aria-label="Table of contents"]')?.textContent).toContain("Child")
+    const calls = onHeadingsChange.mock.calls.length
+    view.dispatch(view.state.tr.insertText("Body ", view.state.doc.content.size - 1))
+    expect(onHeadingsChange).toHaveBeenCalledTimes(calls)
     view.dispatch(view.state.tr.insertText("Updated ", documentHeadings(view.state.doc)[1]!.pos + 1))
-    expect(host.querySelector("nav")?.textContent).toContain("Updated Child")
+    expect(onHeadingsChange).toHaveBeenLastCalledWith([{ id: "parent", title: "Parent", level: 1 }, { id: "updated-child", title: "Updated Child", level: 2 }])
     expect(navigateToHeading(view, "#missing")).toBe(false)
     expect(navigateToHeading(view, "#%oops")).toBe(false)
+    view.destroy(); views.splice(views.indexOf(view), 1)
+    expect(onHeadingsChange).toHaveBeenLastCalledWith(null)
   })
 })
 

@@ -162,7 +162,7 @@ fence is literal code. A malformed columns fence stays a code block. Ordinary in
 
 ### Document outline and heading links
 
-The frontend generates **On this page** from the live headings without adding a TOC to source.
+The **On this page** menu in the top bar lists the live headings without adding a TOC to source.
 Link to a heading with `[Section](#section)` or `[Section](Other.md#section)`. Anchors use lowercase
 Unicode text, remove punctuation, replace whitespace with hyphens, and add numeric suffixes for
 duplicates. Renaming a heading changes its anchor. Navigation reveals collapsed parent sections.

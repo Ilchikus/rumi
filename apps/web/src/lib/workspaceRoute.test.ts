@@ -5,6 +5,7 @@ import {
   parseWorkspaceRoute,
   reservedSystemRouteForName,
   reservedSystemRouteForNode,
+  workspaceRouteKey,
   workspaceUrlForNode
 } from "./workspaceRoute";
 
@@ -206,5 +207,20 @@ describe("workspace browser routes", () => {
     expect(workspaceUrlForNode(collisionTree.children![1]!, collisionTree)).toBe("/my-page-3");
     expect(workspaceUrlForNode(collisionTree.children![3]!, collisionTree)).toBe("/report");
     expect(workspaceUrlForNode(collisionTree.children![4]!, collisionTree)).toBe("/report-2");
+  });
+});
+
+describe("workspace route keys", () => {
+  const base = "http://127.0.0.1:3000";
+
+  it("ignores the fragment so heading entries match the page on screen", () => {
+    expect(workspaceRouteKey(`${base}/Notes/Plan#goals`, base)).toBe("/Notes/Plan");
+    expect(workspaceRouteKey("/Notes/Plan", base)).toBe(workspaceRouteKey(`${base}/Notes/Plan#`, base));
+    expect(workspaceRouteKey("/trash/abc?path=Old.md", base)).toBe("/trash/abc?path=Old.md");
+  });
+
+  it("compares app-built URLs with the browser's encoded location", () => {
+    expect(workspaceRouteKey("/Заметки/План", base)).toBe(workspaceRouteKey(`${base}/%D0%97%D0%B0%D0%BC%D0%B5%D1%82%D0%BA%D0%B8/%D0%9F%D0%BB%D0%B0%D0%BD#x`, base));
+    expect(workspaceRouteKey("/Notes/Plan", base)).not.toBe(workspaceRouteKey("/Notes/Plan?view=2", base));
   });
 });

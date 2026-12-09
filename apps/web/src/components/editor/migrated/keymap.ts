@@ -53,10 +53,11 @@ export function insertCurrentDate(includeTime = false): Command {
 export function exitCodeOnEmptyLine(state: EditorState, dispatch?: (tr: any) => void): boolean {
   const { $from, empty } = state.selection
   if (!empty || !$from.parent.type.spec.code || $from.parentOffset !== $from.parent.content.size) return false
-  if ($from.parent.content.size && !$from.parent.textContent.endsWith("\n")) return false
+  // Only a trailing empty line after code exits; Enter in a new, empty block adds a line.
+  if (!$from.parent.textContent.endsWith("\n")) return false
   if (dispatch) {
     const tr = closeHistory(state.tr)
-    if ($from.parent.content.size) tr.delete($from.pos - 1, $from.pos)
+    tr.delete($from.pos - 1, $from.pos)
     exitCode(state.apply(tr), (next) => {
       // Keep removal of the trailing empty line and paragraph insertion atomic.
       for (const step of next.steps) tr.step(step)

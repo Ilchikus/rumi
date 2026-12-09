@@ -220,3 +220,13 @@ function reservedSystemRouteForSlug(slug: string): ReservedSystemRoute | null {
 function isRoutableKind(kind: string | undefined): kind is "page" | "folder" | "database" {
   return kind === "page" || kind === "folder" || kind === "database";
 }
+
+/**
+ * The part of a URL that selects a view: path and query, without the
+ * fragment. Two history entries with the same key show the same page and
+ * differ only by heading fragment.
+ */
+export function workspaceRouteKey(url: string, base: string): string {
+  const { pathname, search } = new URL(url, base);
+  return `${pathname}${search}`;
+}

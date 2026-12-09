@@ -94,7 +94,7 @@ describe("workspace address bar", () => {
     expect(markup).not.toContain("absolute left-full");
     expect(markup).toContain('aria-label="File actions"');
     expect(markup).not.toContain(">History<");
-    expect(markup).toContain("max-w-[820px]");
+    expect(markup).toContain("max-w-[852px]");
     expect(markup).not.toContain("max-w-[1120px]");
   });
 

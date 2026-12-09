@@ -59,6 +59,7 @@ import {
   EditorHeaderSidebarIcon
 } from "./components/layout/EditorHeaderIconButton";
 import { WorkspaceHeader } from "./components/layout/WorkspaceHeader";
+import type { PageOutlineHeading } from "./components/layout/PageOutlineMenu";
 import {
   ConvertNodeDialog,
   MoveNodeDialog,
@@ -84,6 +85,7 @@ import {
   findWorkspaceNodeForRoute,
   parseWorkspaceRoute,
   reservedSystemRouteForName,
+  workspaceRouteKey,
   workspaceUrlForNode
 } from "./lib/workspaceRoute";
 import { appShortcutAction, appShortcutPlatform, shortcutLabels } from "./lib/appShortcuts";
@@ -366,6 +368,7 @@ export function App(): ReactElement {
     ? pinnedItemsState.paths
     : [];
   const [rootCreateMenuOpen, setRootCreateMenuOpen] = useState(false);
+  const [pageOutline, setPageOutline] = useState<readonly PageOutlineHeading[] | null>(null);
   const [sidebarCreateTarget, setSidebarCreateTarget] = useState<SidebarCreateTarget | null>(null);
   const [workspaceRenameTarget, setWorkspaceRenameTarget] = useState<WorkspaceNode | null>(null);
   const [workspaceMoveTarget, setWorkspaceMoveTarget] = useState<WorkspaceNode | null>(null);
@@ -413,6 +416,8 @@ export function App(): ReactElement {
   const startupSnapshotRef = useRef(startupSnapshot);
   const pendingScrollRestoreRef = useRef<number | null>(0);
   const historyEntryRevisionRef = useRef(0);
+  // Path and query of the view on screen, kept by the route-sync effect.
+  const shownRouteKeyRef = useRef<string | null>(null);
   const sessionScrollPositionsRef = useRef<Map<string, number>>(new Map());
   const activeScrollKeyRef = useRef<string | null>(null);
   const pageVisitHistoryRef = useRef<string[]>([]);
@@ -1712,6 +1717,11 @@ export function App(): ReactElement {
     startupSnapshotRef.current = null;
   }, [mediaOpen, openNode, settingsOpen, trashOpen, tree, workspaceRootPath]);
 
+  const navigateToPageHeading = useCallback((id: string) => {
+    window.history.pushState(window.history.state, "", `#${encodeURIComponent(id)}`);
+    window.dispatchEvent(new Event("rumi:heading-navigation"));
+  }, []);
+
   const pendingHeadingFragmentRef = useRef<{ nodePath: string; fragment: string } | null>(null);
   const openDocumentLink = useCallback((
     path: string,
@@ -1892,11 +1902,21 @@ export function App(): ReactElement {
     if (!routeSyncReady || !tree) return;
 
     const handlePopState = (event: PopStateEvent) => {
+      const historyScrollTop = readEditorScrollTop(event.state);
+      if (workspaceRouteKey(window.location.href, window.location.origin) === shownRouteKeyRef.current) {
+        // Heading links and the outline add entries that differ only by fragment.
+        // Reopening the page on screen would reload it over unsaved edits, so keep
+        // it: the outline plugin scrolls to a fragment, otherwise restore the
+        // entry's scroll position.
+        historyEntryRevisionRef.current += 1;
+        pendingScrollRestoreRef.current = historyScrollTop;
+        setScrollRestoreRevision((revision) => revision + 1);
+        return;
+      }
       saveOpenPageBeforeLeaving();
       historyEntryRevisionRef.current += 1;
       setScrollRestoreRevision((revision) => revision + 1);
       const route = parseWorkspaceRoute(window.location.pathname);
-      const historyScrollTop = readEditorScrollTop(event.state);
       pendingHistoryActionRef.current = "replace";
       pendingScrollRestoreRef.current = historyScrollTop;
 
@@ -1990,6 +2010,7 @@ export function App(): ReactElement {
               ? workspaceUrlForNode({ path: selection.nodePath, kind: selection.kind }, tree)
               : "/";
 
+    shownRouteKeyRef.current = workspaceRouteKey(baseUrl, window.location.origin);
     const pendingFragment = pendingHeadingFragmentRef.current;
     const fragment = pendingFragment && pendingFragment.nodePath === selection?.nodePath
       ? pendingFragment.fragment
@@ -2028,7 +2049,6 @@ export function App(): ReactElement {
       "",
       nextUrl
     );
-    if (fragment) window.dispatchEvent(new Event("rumi:heading-navigation"));
     pendingScrollRestoreRef.current = replacementScrollTop;
     setScrollRestoreRevision((revision) => revision + 1);
     pendingHistoryActionRef.current = "replace";
@@ -2044,6 +2064,9 @@ export function App(): ReactElement {
   ]);
 
   useEffect(() => {
+    // Wait until the routed page is on screen: the page being left still has a
+    // live editor that would otherwise jump to (and expand) its own heading.
+    if (selection?.openPath && page?.path !== selection.openPath) return;
     if (window.location.hash) {
       pendingScrollRestoreRef.current = null;
       window.dispatchEvent(new Event("rumi:heading-navigation"));
@@ -2051,7 +2074,6 @@ export function App(): ReactElement {
     }
     const scrollTop = pendingScrollRestoreRef.current;
     if (scrollTop === null) return;
-    if (selection?.openPath && page?.path !== selection.openPath) return;
 
     pendingScrollRestoreRef.current = null;
     return restoreEditorScroll(
@@ -3683,6 +3705,8 @@ export function App(): ReactElement {
           onSeeRevisions={(node) => void openWorkspaceNodeRevisions(node)}
           onChangeIcon={openIconPicker}
           onMoveToTrash={deleteNode}
+          outline={pageOutline}
+          onNavigateHeading={navigateToPageHeading}
           leadingControls={(
             <>
               <RootCreateMenu
@@ -3926,6 +3950,7 @@ export function App(): ReactElement {
                     emojiSuggestions={emojiSuggestions}
                     editorToolbar={editorToolbar}
                     allowedUploadFileTypes={allowedUploadFileTypes}
+                    onOutlineChange={setPageOutline}
                     onDirty={() => markPageDirty("editor-autosave")}
                   />
                 </Suspense>

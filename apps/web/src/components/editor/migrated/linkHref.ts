@@ -19,6 +19,20 @@ export function isExternalLinkHref(href: string): boolean {
   return /^https?:\/\//iu.test(normalizeLinkHref(href))
 }
 
+/**
+ * Whether selected text should prefill the link field: a web address, an email
+ * link, or an explicit page path. Ordinary words with a slash or colon, such as
+ * "and/or" or "Note:urgent", are text to link, not a destination.
+ */
+export function isPrefillableLinkDestination(value: string): boolean {
+  const text = value.trim()
+  if (!text || /\s/u.test(text)) return false
+  return isWebLinkDestination(text) ||
+    /^mailto:[^\s@]+@[^\s@]+$/iu.test(text) ||
+    /^(?:\.{1,2}\/|\/[^/\s]|#[^\s#])/u.test(text) ||
+    /\.md(?:[?#].*)?$/iu.test(text)
+}
+
 export function isLinkDestination(value: string): boolean {
   const href = value.trim()
   if (!href || /[\r\n]/u.test(href)) return false

@@ -42,7 +42,15 @@ export function navigateToHeading(view: EditorView, fragment: string): boolean {
   return true
 }
 
-export function documentOutlinePlugin(): Plugin {
+/** A heading as shown in the page outline, without its document position. */
+export interface DocumentOutlineEntry { id: string; title: string; level: number }
+
+export interface DocumentOutlineOptions {
+  /** Receives the live outline whenever its headings change, and null when the editor closes. */
+  onHeadingsChange?: (headings: readonly DocumentOutlineEntry[] | null) => void
+}
+
+export function documentOutlinePlugin(options: DocumentOutlineOptions = {}): Plugin {
   return new Plugin({
     props: {
       decorations(state) {
@@ -52,40 +60,16 @@ export function documentOutlinePlugin(): Plugin {
       }
     },
     view(view) {
-      const nav = document.createElement("nav")
-      nav.className = "rumi-document-outline"
-      nav.setAttribute("aria-label", "Table of contents")
-      const details = document.createElement("details")
-      details.open = true
-      const summary = document.createElement("summary")
-      summary.textContent = "On this page"
-      const list = document.createElement("ol")
-      details.append(summary, list)
-      nav.append(details)
-      view.dom.closest(".prosemirror-editor-wrapper")?.append(nav)
+      // Positions change on every keystroke above a heading; only report a new
+      // outline when a heading's anchor, text or level changes.
       let previous = ""
-      const render = () => {
-        const headings = documentHeadings(view.state.doc)
+      const publish = () => {
+        if (!options.onHeadingsChange) return
+        const headings = documentHeadings(view.state.doc).map(({ id, title, level }) => ({ id, title, level }))
         const signature = JSON.stringify(headings)
         if (signature === previous) return
         previous = signature
-        nav.hidden = headings.length === 0
-        list.replaceChildren()
-        for (const heading of headings) {
-          const item = document.createElement("li")
-          const link = document.createElement("a")
-          link.href = `#${encodeURIComponent(heading.id)}`
-          link.textContent = heading.title
-          link.style.paddingLeft = `${(heading.level - 1) * 12}px`
-          link.addEventListener("click", (event) => {
-            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-            event.preventDefault()
-            window.history.pushState(window.history.state, "", link.hash)
-            navigateToHeading(view, link.hash)
-          })
-          item.append(link)
-          list.append(item)
-        }
+        options.onHeadingsChange(headings)
       }
       let frame: number | null = null
       const navigate = () => {
@@ -97,19 +81,18 @@ export function documentOutlinePlugin(): Plugin {
           })
         })
       }
-      render()
+      publish()
       navigate()
-      window.addEventListener("hashchange", navigate)
-      window.addEventListener("popstate", navigate)
+      // The app dispatches this once the routed page is on screen, including after
+      // Back/Forward and manual fragment edits, so an editor being navigated away
+      // from never jumps to a heading that belongs to the next page.
       window.addEventListener(HEADING_NAVIGATION_EVENT, navigate)
       return {
-        update() { render() },
+        update() { publish() },
         destroy() {
           if (frame !== null) cancelAnimationFrame(frame)
-          window.removeEventListener("hashchange", navigate)
-          window.removeEventListener("popstate", navigate)
           window.removeEventListener(HEADING_NAVIGATION_EVENT, navigate)
-          nav.remove()
+          options.onHeadingsChange?.(null)
         }
       }
     }

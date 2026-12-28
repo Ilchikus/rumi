@@ -102,3 +102,16 @@ Current gaps to account for:
 - Numbered-list numbers come from `numberedItemNumbers` for both the saved file and the editor
   display (the numbered list plugin sets each item's CSS counter). Do not reintroduce CSS
   `counter-increment` rules; sibling selectors cannot skip empty paragraphs, so the two drift.
+
+## Rumi New Web Client Lessons (0.1.21)
+
+- Markdown decides how deep a list item can sit, not the editor's `indent`. Write list items through
+  `listItemLevels`; four spaces per `indent` turns an orphaned nested item into text or code.
+- Content the flat list model cannot hold must be lifted out, never skipped: whatever the parser
+  drops is deleted from the file by the next save.
+- ProseMirror documents share unchanged nodes between versions. After an awaited request, find blocks
+  again by node identity rather than by position; an edited block is a different node.
+- The editor has no focus after highlighted blocks are deleted, so `handleKeyDown` never runs there.
+  Keys that must still work need a document listener limited to the inactive state.
+- Saving a record publishes `page.changed` for its file, not a database change. Views of record
+  properties outside the page have to listen for it.

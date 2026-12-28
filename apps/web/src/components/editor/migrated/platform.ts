@@ -17,6 +17,19 @@ export interface MigratedEditorPlatform {
   openDocument?: ((path: string, target?: "current" | "new") => void) | undefined;
   uploadAsset?: ((file: File) => Promise<string>) | undefined;
   onMessage?: ((message: string) => void) | undefined;
+  /** Opens the destination picker for the given or highlighted blocks. */
+  requestBlockMove?: ((positions?: readonly number[]) => boolean) | undefined;
+  onBlocksMoved?: ((move: BlocksMoved) => void) | undefined;
+}
+
+export interface BlocksMoved {
+  /** The page that now has the blocks. */
+  path: string;
+  title: string;
+  /** The blocks became a new item in the database `title`. */
+  created: boolean;
+  /** Some blocks changed during the move, so their originals stayed. */
+  keptOriginals: boolean;
 }
 
 let currentPlatform: MigratedEditorPlatform = {

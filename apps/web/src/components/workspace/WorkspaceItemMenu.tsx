@@ -9,6 +9,7 @@ import { LinkSimple } from "@phosphor-icons/react/dist/csr/LinkSimple";
 import { NotePencil } from "@phosphor-icons/react/dist/csr/NotePencil";
 import { PencilSimple } from "@phosphor-icons/react/dist/csr/PencilSimple";
 import { PushPin } from "@phosphor-icons/react/dist/csr/PushPin";
+import { SlidersHorizontal } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
 import { Smiley } from "@phosphor-icons/react/dist/csr/Smiley";
 import { Table } from "@phosphor-icons/react/dist/csr/Table";
 import { Trash } from "@phosphor-icons/react/dist/csr/Trash";
@@ -37,6 +38,7 @@ export type WorkspaceItemActionId =
   | "copy-relative-path"
   | "pin"
   | "unpin"
+  | "sidebar-display"
   | "rename"
   | "change-icon"
   | "move"
@@ -70,6 +72,8 @@ export interface WorkspaceItemActionCallbacks {
   onPinnedChange: (node: WorkspaceNode, pinned: boolean) => void;
   onSeeRevisions: (node: WorkspaceNode) => void;
   onDelete: (node: WorkspaceNode) => void;
+  /** Offered for databases where given. */
+  onSidebarDisplay?: ((node: WorkspaceNode) => void) | undefined;
 }
 
 export interface FloatingWorkspaceItemMenuState {
@@ -86,6 +90,7 @@ const ACTION_PRESENTATION: Record<WorkspaceItemActionId, Omit<WorkspaceItemActio
   "copy-relative-path": { label: "Copy relative path", group: "copy" },
   pin: { label: "Pin", group: "pin" },
   unpin: { label: "Unpin", group: "pin" },
+  "sidebar-display": { label: "Sidebar display", group: "pin" },
   rename: { label: "Rename", group: "mutate" },
   "change-icon": { label: "Change icon", group: "mutate" },
   move: { label: "Move", group: "mutate" },
@@ -97,7 +102,7 @@ const ACTION_PRESENTATION: Record<WorkspaceItemActionId, Omit<WorkspaceItemActio
 
 export function workspaceItemActionModel(
   node: WorkspaceNode | null,
-  state: { pinned?: boolean } = {}
+  state: { pinned?: boolean; sidebarDisplay?: boolean } = {}
 ): WorkspaceItemAction[] {
   if (!node || node.kind === "asset" || node.kind === "file") return [];
 
@@ -112,6 +117,7 @@ export function workspaceItemActionModel(
     ids.push("change-icon");
   } else {
     if (isPinnableWorkspaceNode(node)) ids.push(state.pinned ? "unpin" : "pin");
+    if (node.kind === "database" && state.sidebarDisplay) ids.push("sidebar-display");
     ids.push("rename", "change-icon", "move");
     if (node.kind === "folder") ids.push("convert-to-database");
     if (node.kind === "database") ids.push("convert-to-folder");
@@ -152,9 +158,10 @@ export function WorkspaceItemMenuItems({
   onConvert,
   onPinnedChange,
   onSeeRevisions,
-  onDelete
+  onDelete,
+  onSidebarDisplay
 }: { node: WorkspaceNode; pinned: boolean } & WorkspaceItemActionCallbacks): ReactElement {
-  const actions = workspaceItemActionModel(node, { pinned });
+  const actions = workspaceItemActionModel(node, { pinned, sidebarDisplay: Boolean(onSidebarDisplay) });
   const platform = appShortcutPlatform();
   const immediateCreationRef = useRef<WorkspaceItemCreateKind | null>(null);
 
@@ -207,7 +214,8 @@ export function WorkspaceItemMenuItems({
                   onConvert,
                   onPinnedChange,
                   onSeeRevisions,
-                  onDelete
+                  onDelete,
+                  onSidebarDisplay
                 });
               }}
             >
@@ -337,10 +345,12 @@ function activateWorkspaceItemAction(
     | "onPinnedChange"
     | "onSeeRevisions"
     | "onDelete"
+    | "onSidebarDisplay"
   >
 ): void {
   if (action === "copy-url") callbacks.onCopy(node, "url");
   if (action === "copy-relative-path") callbacks.onCopy(node, "relative-path");
+  if (action === "sidebar-display") callbacks.onSidebarDisplay?.(node);
   if (action === "rename") callbacks.onRename(node);
   if (action === "change-icon") callbacks.onChangeIcon(node);
   if (action === "move") callbacks.onMove(node);
@@ -366,6 +376,7 @@ function WorkspaceItemActionIcon({
   if (action === "pin" || action === "unpin") {
     return <PushPin size={16} />;
   }
+  if (action === "sidebar-display") return <SlidersHorizontal size={16} />;
   if (action === "rename") return <PencilSimple size={16} />;
   if (action === "change-icon") return <Smiley size={16} />;
   if (action === "move") return <ArrowRight size={16} />;

@@ -565,7 +565,8 @@ describe("blank lines between blocks", () => {
   it("keeps normal separators and loose lists free of empty paragraphs", () => {
     expect(types("A\n\nB\n")).toEqual(["paragraph", "paragraph"])
     expect(types("- a\n\n- b\n\n- c\n")).toEqual(["bullet_item", "bullet_item", "bullet_item"])
-    expect(types("- a\n\n  continued\n\n- b\n")).toEqual(["bullet_item", "bullet_item"])
+    // The flat model cannot nest a second paragraph, so it follows the item.
+    expect(types("- a\n\n  continued\n\n- b\n")).toEqual(["bullet_item", "paragraph", "bullet_item"])
   })
 
   it("does not store leading or trailing empty paragraphs", () => {

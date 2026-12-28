@@ -146,6 +146,8 @@ export class RevisionStore {
     const entries = await this.loadRevisionEntries();
     return entries
       .filter((entry) => entry.objectId === objectId)
+      // Entries are stored oldest first; keep the newest first within one millisecond.
+      .reverse()
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   }
 

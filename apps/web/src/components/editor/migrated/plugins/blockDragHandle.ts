@@ -9,6 +9,7 @@ import {
   deleteSelectedBlocks,
   duplicateSelectedBlocks
 } from "./multiBlockSelection"
+import { inactiveBlockSelectionKey } from "../inactiveBlockSelection"
 import { collapsibleHeadingsKey, findSectionEnd } from "./collapsibleHeadings"
 import type { BlockTypeOption } from "./blockTypePresentation"
 import { listDropIndent } from "../listDropIndent"
@@ -27,6 +28,9 @@ import {
   type BlockContextMenuIntent
 } from "./blockContextMenuModel"
 import { createBlockTypeChangeTransaction } from "./blockTypeConversion"
+import { blockDropHint, blockDropTargetAt, type BlockDropTarget } from "../blockDropTarget"
+import { moveBlocksTo } from "../moveBlocks"
+import { migratedEditorPlatform } from "../platform"
 
 interface BlockDragHandleState {
   contextMenuIntent: BlockContextMenuIntent | null
@@ -42,6 +46,7 @@ const TRASH_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14
 const COPY_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 256 256" fill="currentColor"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"></path></svg>`
 const PLUS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"></path></svg>`
 
+const MOVE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 256 256" fill="currentColor"><path d="M221.66,133.66l-72,72a8,8,0,0,1-11.32-11.32L196.69,136H40a8,8,0,0,1,0-16H196.69L138.34,61.66a8,8,0,0,1,11.32-11.32l72,72A8,8,0,0,1,221.66,133.66Z"></path></svg>`
 
 const HOVER_ZONE = 64
 const HANDLE_OFFSET = 28
@@ -201,7 +206,7 @@ interface HandledBlock {
   isNested: boolean
 }
 
-type BlockMenuActionId = "addBefore" | "addAfter" | "duplicate" | "delete"
+type BlockMenuActionId = "addBefore" | "addAfter" | "duplicate" | "move" | "delete"
 
 const BLOCK_MENU_ACTIONS: Array<{
   id: BlockMenuActionId
@@ -213,6 +218,7 @@ const BLOCK_MENU_ACTIONS: Array<{
   { id: "addBefore", label: "Add before", icon: PLUS_SVG, shortcut: "", destructive: false },
   { id: "addAfter", label: "Add after", icon: PLUS_SVG, shortcut: "", destructive: false },
   { id: "duplicate", label: "Duplicate", icon: COPY_SVG, shortcut: "⌘D", destructive: false },
+  { id: "move", label: "Move to…", icon: MOVE_SVG, shortcut: "⇧⌘M", destructive: false },
   { id: "delete", label: "Delete", icon: TRASH_SVG, shortcut: "Del", destructive: true }
 ]
 
@@ -379,6 +385,22 @@ class BlockDragHandleView {
       }
       .block-type-search::placeholder {
         color: hsl(var(--muted-foreground));
+      }
+      .block-drop-hint {
+        position: fixed;
+        z-index: 200;
+        max-width: 280px;
+        padding: 4px 8px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        pointer-events: none;
+        background: hsl(var(--popover));
+        color: hsl(var(--popover-foreground));
+        border: 1px solid hsl(var(--border));
+        border-radius: 6px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+        font-size: 12px;
       }
       .area-select-rect {
         position: fixed;
@@ -1189,6 +1211,18 @@ class BlockDragHandleView {
     this.areaSelectionBaseBlocks = []
     this.areaSelectionBaseAnchor = null
 
+    // The marquee's mousedown is cancelled, so the browser leaves focus wherever it
+    // was. The highlighted blocks need the editor's keyboard: Delete, copy, move.
+    if (multiBlockSelectionKey.getState(this.view.state)?.selectedBlocks.length) {
+      if (inactiveBlockSelectionKey.getState(this.view.state)) {
+        this.view.dispatch(this.view.state.tr
+          .setMeta(inactiveBlockSelectionKey, false)
+          .setMeta("multiBlockKeep", true)
+          .setMeta("addToHistory", false))
+      }
+      this.view.focus()
+    }
+
     // Guard: only dispatch if view is valid
     try {
       if (
@@ -1473,7 +1507,8 @@ class BlockDragHandleView {
       matchingTypes.length
     )
       ? BLOCK_MENU_ACTIONS.filter(
-          action => !query || action.label.toLowerCase().includes(query)
+          action => (!query || action.label.toLowerCase().includes(query)) &&
+            (action.id !== "move" || migratedEditorPlatform().requestBlockMove)
         )
       : []
     sep.style.display = matchingActions.length > 0 ? "" : "none"
@@ -1672,6 +1707,12 @@ class BlockDragHandleView {
   // ── Action dispatch ──
 
   private executeAction(action: BlockMenuActionId, block: HandledBlock) {
+    if (action === "move") {
+      const selected = multiBlockSelectionKey.getState(this.view.state)?.selectedBlocks ?? []
+      migratedEditorPlatform().requestBlockMove?.(selected.length > 0 ? selected : [block.pos])
+      return
+    }
+
     // Delete the explicit selection, including a single selected block, through
     // the shared whole-block deletion and caretless-next-block behavior.
     const pluginState = multiBlockSelectionKey.getState(this.view.state)
@@ -1716,6 +1757,9 @@ class BlockDragHandleView {
   // ── Drag and Drop ──
 
   private draggedMultiBlocks: number[] | null = null
+  private pageDropTarget: BlockDropTarget | null = null
+  private pageDropHint: HTMLElement | null = null
+  private expandTimer: ReturnType<typeof setTimeout> | null = null
 
   // Start drag from handle (uses hoveredBlock)
   private onDragStart = (e: DragEvent) => {
@@ -1824,6 +1868,13 @@ class BlockDragHandleView {
     e.preventDefault()
     if (!e.dataTransfer) return
     e.dataTransfer.dropEffect = "move"
+    const pageDrop = this.findPageDropTarget(e)
+    this.showPageDropTarget(pageDrop, e.clientX, e.clientY)
+    if (pageDrop && !this.scrollParent?.contains(pageDrop.element)) {
+      // Over the sidebar, only the sidebar itself scrolls.
+      this.stopDragScroll()
+      return
+    }
     this.dragScrollPointer = { x: e.clientX, y: e.clientY }
     if (this.dragScrollFrame === null) this.dragScrollFrame = requestAnimationFrame(this.runDragScroll)
 
@@ -1837,7 +1888,59 @@ class BlockDragHandleView {
       this.handle.style.left = `${editorRect.left - (wrapperRect?.left ?? 0) - HANDLE_OFFSET}px`
     }
 
-    this.updateDropTarget(e.clientX, e.clientY)
+    if (!pageDrop) this.updateDropTarget(e.clientX, e.clientY)
+  }
+
+  private draggedPositions(): number[] {
+    return this.draggedMultiBlocks ?? (this.draggedBlock ? [this.draggedBlock.pos] : [])
+  }
+
+  /** A page or database under the pointer that can take the dragged blocks. */
+  private findPageDropTarget(e: DragEvent): BlockDropTarget | null {
+    const { api, documentKey } = migratedEditorPlatform()
+    if (!api || !this.draggedBlock || this.view.state.doc.resolve(this.draggedBlock.pos).depth !== 0) return null
+    const drop = blockDropTargetAt(e.target, e.clientY, documentKey)
+    // An embedded database cannot take in itself.
+    return drop && this.draggedPositions().some((pos) => this.view.nodeDOM(pos)?.contains(drop.element))
+      ? null
+      : drop
+  }
+
+  private showPageDropTarget(drop: BlockDropTarget | null, clientX: number, clientY: number) {
+    const previous = this.pageDropTarget
+    this.pageDropTarget = drop
+    if (previous?.element !== drop?.element) {
+      previous?.element.removeAttribute("data-block-drop-active")
+      if (this.expandTimer !== null) clearTimeout(this.expandTimer)
+      // Resting on a collapsed sidebar item opens it, to reach what is inside.
+      const expand = drop?.element.querySelector<HTMLElement>('button[aria-label="Expand"]:not(:disabled)')
+      this.expandTimer = expand ? setTimeout(() => expand.click(), 700) : null
+    }
+    if (this.dragGhost) this.dragGhost.style.display = drop ? "none" : ""
+    if (!drop) {
+      this.pageDropHint?.remove()
+      this.pageDropHint = null
+      return
+    }
+
+    this.headingHighlight.style.display = "none"
+    this.dropIndicator.style.display = drop.edge ? "block" : "none"
+    drop.element.toggleAttribute("data-block-drop-active", drop.edge === null)
+    if (drop.edge) {
+      const rect = drop.element.getBoundingClientRect()
+      const frame = drop.element.closest('[data-block-drop-target="database"]')?.getBoundingClientRect() ?? rect
+      this.dropIndicator.style.left = `${Math.max(rect.left, frame.left)}px`
+      this.dropIndicator.style.width = `${Math.min(rect.right, frame.right) - Math.max(rect.left, frame.left)}px`
+      this.dropIndicator.style.top = `${rect[drop.edge] - 1}px`
+    }
+    if (!this.pageDropHint) {
+      this.pageDropHint = document.createElement("div")
+      this.pageDropHint.className = "block-drop-hint"
+      document.body.appendChild(this.pageDropHint)
+    }
+    this.pageDropHint.textContent = blockDropHint(drop)
+    this.pageDropHint.style.left = `${clientX + 14}px`
+    this.pageDropHint.style.top = `${clientY + 14}px`
   }
 
   // Leaving the window ends edge auto-scroll: dragover stops arriving, and the
@@ -1900,7 +2003,7 @@ class BlockDragHandleView {
       const delta = velocity * elapsed
       if (this.scrollParent) this.scrollParent.scrollTop += delta
       else window.scrollBy(0, delta)
-      this.updateDropTarget(this.dragScrollPointer.x, this.dragScrollPointer.y)
+      if (!this.pageDropTarget) this.updateDropTarget(this.dragScrollPointer.x, this.dragScrollPointer.y)
     }
     this.dragScrollFrame = requestAnimationFrame(this.runDragScroll)
   }
@@ -2085,6 +2188,15 @@ class BlockDragHandleView {
   private onDrop = (e: DragEvent) => {
     e.preventDefault()
     e.stopPropagation()
+
+    const pageDrop = this.findPageDropTarget(e)
+    if (pageDrop) {
+      const { doc } = this.view.state
+      const blocks = this.draggedPositions().map((pos) => doc.nodeAt(pos)).filter(Boolean)
+      this.cleanupDrag()
+      void moveBlocksTo(this.view, blocks, pageDrop.target)
+      return
+    }
 
     // Check which indicator is visible to get the correct drop position
     // (must check visibility, not just dataset, to avoid using stale values from previous hover)
@@ -2271,6 +2383,7 @@ class BlockDragHandleView {
 
   private cleanupDrag() {
     this.stopDragScroll()
+    this.showPageDropTarget(null, 0, 0)
     this.dropIndicator.style.display = "none"
     this.headingHighlight.style.display = "none"
     this.handle.style.cursor = "grab"
@@ -2330,6 +2443,7 @@ class BlockDragHandleView {
 
   destroy() {
     this.stopDragScroll()
+    this.showPageDropTarget(null, 0, 0)
     if (this.mouseMoveRafId !== null) {
       cancelAnimationFrame(this.mouseMoveRafId)
       this.mouseMoveRafId = null

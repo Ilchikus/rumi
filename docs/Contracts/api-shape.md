@@ -51,6 +51,11 @@ presentation version. It merges that patch and returns the complete updated page
 conflict. The client never reads or writes `.rumi/presentation.json` directly, and the API does not
 expose a generic arbitrary metadata object.
 
+`POST /api/page/append` accepts a page path, Markdown, and an optional `sourcePath`. It adds the
+Markdown to the end of the page and returns the written path, its new version, and events. A missing
+path or empty Markdown is rejected with 400 `invalid_append`. `POST /api/database/records` accepts the
+same optional `sourcePath`. With it, relative links and images are rewritten for the new location.
+
 Database view creation/update/deletion, record-page property visibility, and database property
 creation are also versioned domain commands. Database queries accept an optional stable view ID;
 the runtime applies that view's nested saved filters and sorts. Full-page and embedded clients use

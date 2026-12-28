@@ -45,6 +45,7 @@ import {
   appShortcutPlatform,
   hasPrimaryModifier
 } from "../../lib/appShortcuts";
+import { blockDropTargetProps } from "../editor/migrated/blockDropTarget";
 import { cn } from "../../lib/utils";
 import { DatabaseOptionEditor } from "../editor/DatabaseOptionEditor";
 import {
@@ -1395,6 +1396,7 @@ export function DatabaseView({
         <div
           className="w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain"
           data-database-table-scroll="true"
+          {...blockDropTargetProps("database", databasePath, displayWorkspaceNodeName(databasePath.split("/").at(-1) ?? ""))}
         >
           <table className="w-max min-w-[max(100%,620px)] border-separate border-spacing-0 text-sm">
             <thead className="group/table-header sticky top-0 z-10 bg-background text-left text-xs font-medium text-muted-foreground">
@@ -1465,6 +1467,7 @@ export function DatabaseView({
                     else tableRecordRowRefs.current.delete(record.path);
                   }}
                   key={record.path}
+                  {...blockDropTargetProps("record", record.path, record.title)}
                   className={cn(
                     "group hover:bg-muted/30 last:[&>td]:border-b-0",
                     selectedRecordPaths.has(record.path) && "bg-muted/55"

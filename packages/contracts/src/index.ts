@@ -159,6 +159,8 @@ export interface CreateDatabaseRecordRequest {
   name?: string;
   frontmatter?: FrontmatterRecord;
   markdownBody?: string;
+  /** The document `markdownBody` moves from; its relative links are rebased. */
+  sourcePath?: string;
 }
 
 export interface QueryDatabaseRequest {
@@ -483,6 +485,22 @@ export interface SavePageRequest {
   frontmatter: FrontmatterRecord;
   markdownBody: string;
   reason: SavePageReason;
+}
+
+/** Adds Markdown to the end of a page, folder, or database page. */
+export interface AppendToPageRequest {
+  path: string;
+  markdownBody: string;
+  /** The document the Markdown moves from; its relative links are rebased. */
+  sourcePath?: string;
+}
+
+export interface AppendToPageResult {
+  status: "ok";
+  /** The Markdown file that was written. */
+  path: string;
+  version: string;
+  events: RumiEvent[];
 }
 
 export const RUMI_EVENT_NAMES = [

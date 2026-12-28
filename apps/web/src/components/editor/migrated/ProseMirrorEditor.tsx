@@ -1,5 +1,5 @@
 // @ts-nocheck -- functionality-first migration from the proven Rumi editor
-import { forwardRef, useEffect, useRef, useCallback, useImperativeHandle, MouseEvent } from "react"
+import { forwardRef, useEffect, useRef, useCallback, useImperativeHandle, useState, MouseEvent } from "react"
 import type { RumiApiClient } from "@rumi/api-client"
 import type { EditorToolbarMode, ImageAlignment, PagePresentation } from "@rumi/contracts"
 import type { DatabaseRefreshRevisions } from "../../database/databaseRefresh"
@@ -62,7 +62,11 @@ import {
   emojiSuggestionsPlugin,
   setEmojiSuggestionsEnabled
 } from "./plugins/emojiSuggestions"
-import { setMigratedEditorPlatform } from "./platform"
+import { setMigratedEditorPlatform, type BlocksMoved } from "./platform"
+import { BlockMoveDialog } from "./BlockMoveDialog"
+import { blocksToMove, moveBlocksTo, type BlockMoveTarget } from "./moveBlocks"
+import { FindReplacePanel, isFindReplaceShortcut } from "./FindReplacePanel"
+import { findReplaceKey, findReplacePlugin, selectedSearchText, type FindReplaceState } from "./plugins/findReplace"
 
 export interface RumiBlockEditorHandle {
   focus: () => void
@@ -93,6 +97,7 @@ export interface RumiBlockEditorProps {
   onOpenDocument?: (path: string, target?: "current" | "new") => void
   onUploadAsset?: (file: File) => Promise<string>
   onMessage?: (message: string) => void
+  onBlocksMoved?: (move: BlocksMoved) => void
   highlightMisspellings?: boolean
   inlineReplacements?: boolean
   emojiSuggestions?: boolean
@@ -119,6 +124,7 @@ function ProseMirrorEditor(
     onOpenDocument,
     onUploadAsset,
     onMessage,
+    onBlocksMoved,
     highlightMisspellings = false,
     inlineReplacements = true,
     emojiSuggestions = true,
@@ -156,6 +162,9 @@ function ProseMirrorEditor(
   // RAF handle for deferred serializeMarkdown — avoids blocking the synchronous keystroke path
   const serializeRafRef = useRef<number | null>(null)
   const filesRef = useRef<FileItem[]>([])
+  const [findSession, setFindSession] = useState<{ view: EditorView; id: number; search: string } | null>(null)
+  const [findState, setFindState] = useState<FindReplaceState | null>(null)
+  const [moveRequest, setMoveRequest] = useState<{ view: EditorView; blocks: ProseMirrorNode[] } | null>(null)
 
   useEffect(() => {
     filesRef.current = documents.map((document) => ({
@@ -164,6 +173,22 @@ function ProseMirrorEditor(
       kind: document.kind
     }))
   }, [documents])
+
+  const requestBlockMove = useCallback((positions?: readonly number[]) => {
+    const view = viewRef.current
+    const blocks = view ? blocksToMove(view.state, positions) : []
+    if (!view || blocks.length === 0) return false
+    setMoveRequest({ view, blocks })
+    return true
+  }, [])
+  const closeBlockMove = useCallback(() => {
+    setMoveRequest(null)
+    viewRef.current?.focus()
+  }, [])
+  const moveRequestedBlocks = useCallback((target: BlockMoveTarget) => {
+    closeBlockMove()
+    if (moveRequest) void moveBlocksTo(moveRequest.view, moveRequest.blocks, target)
+  }, [closeBlockMove, moveRequest])
 
   useEffect(() => {
     setMigratedEditorPlatform({
@@ -174,7 +199,9 @@ function ProseMirrorEditor(
       documents,
       openDocument: onOpenDocument,
       uploadAsset: onUploadAsset,
-      onMessage
+      onMessage,
+      requestBlockMove: api && !readOnly ? requestBlockMove : undefined,
+      onBlocksMoved
     })
   }, [
     api,
@@ -182,9 +209,12 @@ function ProseMirrorEditor(
     workspaceKey,
     documentKey,
     documents,
+    onBlocksMoved,
     onMessage,
     onOpenDocument,
-    onUploadAsset
+    onUploadAsset,
+    readOnly,
+    requestBlockMove
   ])
 
   // Callback to get files (stable reference for plugin)
@@ -231,6 +261,7 @@ function ProseMirrorEditor(
         tableWidthMemoryPlugin(tableWidthStorageKey(workspaceKey, documentKey)),
         tableEditing(),
         codeHighlightPlugin(),
+        findReplacePlugin({ onChange: setFindState }),
       ]
     })
 
@@ -291,8 +322,36 @@ function ProseMirrorEditor(
         activeDocumentKeyRef.current = null
       }
       titleContentUndoRef.current = null
+      setFindSession(null)
+      setFindState(null)
+      setMoveRequest(null)
     }
   }, [documentKey, getFiles, imagePresentationEnabled])
+
+  useEffect(() => {
+    if (readOnly) {
+      setFindSession(null)
+      return
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || !isFindReplaceShortcut(event)) return
+      const view = viewRef.current
+      // An open dialog owns the keyboard; the page behind it is not in use.
+      if (!view || document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return
+      event.preventDefault()
+      const search = selectedSearchText(view.state)
+      // Pressed again: search for the current selection, or return to the field.
+      setFindSession((current) => ({
+        view,
+        id: (current?.id ?? 0) + 1,
+        search: search || (current?.view === view ? findReplaceKey.getState(view.state)?.query?.search ?? "" : "")
+      }))
+    }
+    document.addEventListener("keydown", onKeyDown)
+    return () => document.removeEventListener("keydown", onKeyDown)
+  }, [readOnly])
+
+  const closeFindPanel = useCallback(() => setFindSession(null), [])
 
   useEffect(() => {
     viewRef.current?.setProps({ editable: () => !readOnly })
@@ -466,6 +525,23 @@ function ProseMirrorEditor(
         ref={editorRef}
         className={cn("prosemirror-editor")}
       />
+      <BlockMoveDialog
+        count={moveRequest?.blocks.length ?? 0}
+        documents={documents}
+        currentPath={documentKey}
+        workspaceKey={workspaceKey}
+        onMove={moveRequestedBlocks}
+        onClose={closeBlockMove}
+      />
+      {findSession && (
+        <FindReplacePanel
+          view={findSession.view}
+          state={findState}
+          initialSearch={findSession.search}
+          focusRequest={findSession.id}
+          onClose={closeFindPanel}
+        />
+      )}
     </div>
   )
 })

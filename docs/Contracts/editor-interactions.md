@@ -132,3 +132,27 @@ filesystem write.
   that heading's section; an unknown fragment shows the ordinary page preview. A same-page `#heading`
   link previews the live document, unsaved edits included, without a request, and shows no card
   when no heading matches.
+
+## Desktop Editor Release 0.1.21
+
+- Mod+Shift+F opens find and replace for the open page, with case, whole-word, and
+  regular-expression options. Mod+F stays with the browser. Matches stay inside one block and may
+  span formatting. Each replacement, and Replace all as a whole, is one undo step. The shortcut does
+  nothing while a dialog is open or the page is read-only.
+- Mod+Shift+M and **Move to…** in the block menu move the highlighted blocks, or the block with the
+  caret, to a chosen page, folder, or database. Nested list items and the section of a collapsed
+  heading move along. Pages and folders get the blocks at their end; a database gets a new item named
+  after the first block. See [Decision 031](../Decisions/031-moving-blocks-between-files.md).
+- Dragged blocks can be dropped on pages, folders, and databases in the sidebar, and on database
+  tables. The middle half of a table row adds to that item; its outer quarters and the rest of the
+  table create a new item. A hint at the pointer names the result. Resting for 700 ms on a collapsed
+  sidebar item expands it. The open page and an embedded database being dragged are not targets.
+- Delete and Backspace act on highlighted blocks before any caret. After highlighted blocks were
+  deleted or moved, Mod+Z and Mod+Shift+Z work without a caret unless another field has focus.
+- Tab nests a list item at most one level below the list item above it, and never moves focus out of
+  the editor. Items left deeper by a deletion or move are saved at the deepest level Markdown can
+  read back.
+- **Sidebar display** in a database's menu sets the labels, sorts, and filters of its items in the
+  sidebar, following [Decision 030](../Decisions/030-sidebar-database-display-per-browser.md). A
+  database lists 50 items, and **Show more** adds 50. The open item is always listed and sticks below
+  its ancestors while the sidebar scrolls.

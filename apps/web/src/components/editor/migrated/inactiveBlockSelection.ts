@@ -6,6 +6,7 @@ import {
   type Transaction
 } from "prosemirror-state"
 import type { EditorView } from "prosemirror-view"
+import { redoEditorChange, undoEditorChange } from "./editorHistory"
 import {
   structuralCaretAtBlock,
   supportsStructuralCaret
@@ -103,8 +104,27 @@ export function inactiveBlockSelectionPlugin() {
       }
     },
 
-    view() {
+    view(editorView) {
+      const { ownerDocument } = editorView.dom
+      // Deleting or moving highlighted blocks leaves no caret and no focus, but
+      // undo has to bring them back without clicking into the text first.
+      const onKeyDown = (event: KeyboardEvent) => {
+        const active = ownerDocument.activeElement
+        if (
+          event.defaultPrevented || event.isComposing || !editorView.editable ||
+          !inactiveBlockSelectionKey.getState(editorView.state) ||
+          (active && active !== ownerDocument.body) ||
+          event.key.toLowerCase() !== "z" || event.altKey || event.metaKey === event.ctrlKey
+        ) return
+        const command = event.shiftKey ? redoEditorChange : undoEditorChange
+        if (!command(editorView.state, editorView.dispatch)) return
+        event.preventDefault()
+        if (!inactiveBlockSelectionKey.getState(editorView.state)) editorView.focus()
+      }
+      ownerDocument.addEventListener("keydown", onKeyDown)
+
       return {
+        destroy: () => ownerDocument.removeEventListener("keydown", onKeyDown),
         update(currentView, previousState) {
           const wasInactive =
             inactiveBlockSelectionKey.getState(previousState) ?? false

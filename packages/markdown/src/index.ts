@@ -3,6 +3,7 @@ export { splitColumnsSource } from "./columns";
 import type { FrontmatterRecord } from "@rumi/contracts";
 
 export {
+  rebaseMarkdownReferences,
   rewriteMarkdownReferenceTarget,
   rewriteMarkdownReferences,
   type RewrittenReferences

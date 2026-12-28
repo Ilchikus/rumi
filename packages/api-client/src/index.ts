@@ -1,6 +1,8 @@
 import type {
   AppInfoResult,
   AppUpdateResult,
+  AppendToPageRequest,
+  AppendToPageResult,
   AssetListResult,
   AuthLoginRequest,
   AuthSessionResult,
@@ -159,6 +161,16 @@ export class RumiApiClient {
 
   async savePage(request: SavePageRequest): Promise<SavePageResult> {
     return this.request<SavePageResult>("/api/page/save", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json"
+      },
+      body: JSON.stringify(request)
+    });
+  }
+
+  async appendToPage(request: AppendToPageRequest): Promise<AppendToPageResult> {
+    return this.request<AppendToPageResult>("/api/page/append", {
       method: "POST",
       headers: {
         "content-type": "application/json"

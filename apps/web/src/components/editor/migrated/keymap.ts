@@ -34,6 +34,7 @@ import { createCaretlessBlankBlockDeletionTransaction } from "./inactiveBlockSel
 import { insertAdjacentParagraphCommand } from "./plugins/topToolbarActions"
 import { openSelectionToolbarLinkEditor } from "./plugins/selectionToolbar"
 import { unlinkSelectedLinkMarker } from "./plugins/linkPlugin"
+import { migratedEditorPlatform } from "./platform"
 
 const mac = typeof navigator !== "undefined" ? /Mac|iP(hone|[oa]d)/.test(navigator.platform) : false
 
@@ -280,13 +281,38 @@ function preferMultiBlockListIndent(
   }
 }
 
-function nextFlatListIndent(currentIndent: number, direction: 1 | -1): number {
+function nextFlatListIndent(
+  currentIndent: number,
+  direction: 1 | -1,
+  maxIndent: number
+): number {
   if (direction > 0) {
-    return currentIndent >= MAX_FLAT_LIST_INDENT
+    return currentIndent >= Math.min(MAX_FLAT_LIST_INDENT, maxIndent)
       ? currentIndent
       : currentIndent + 1
   }
   return currentIndent <= 0 ? currentIndent : currentIndent - 1
+}
+
+/**
+ * An item can nest one level below the list item above it, which is all that
+ * Markdown can store. Blank paragraphs do not end a list.
+ */
+function maxListIndentAt(
+  doc: ProseMirrorNode,
+  pos: number,
+  nextIndents: ReadonlyMap<number, number>
+): number {
+  const $pos = doc.resolve(pos)
+  let previousPos = pos
+  for (let index = $pos.index() - 1; index >= 0; index -= 1) {
+    const previous = $pos.parent.child(index)
+    previousPos -= previous.nodeSize
+    if (previous.type.name === "paragraph" && previous.content.size === 0) continue
+    if (previous.attrs.indent === undefined) return 0
+    return (nextIndents.get(previousPos) ?? (Number(previous.attrs.indent) || 0)) + 1
+  }
+  return 0
 }
 
 function adjustFlatListItemIndent(
@@ -295,15 +321,21 @@ function adjustFlatListItemIndent(
 ): Command {
   return (state, dispatch) => {
     const { explicitSelection, targets } = selectedFlatListIndentTargets(state, schema)
-    const changes = targets
+    const nextIndents = new Map<number, number>()
+    const changes = [...targets]
+      .sort((left, right) => left.pos - right.pos)
       .map((target) => {
         const currentIndent = Number(target.node.attrs.indent) || 0
-        const indent = nextFlatListIndent(currentIndent, direction)
+        const maxIndent = maxListIndentAt(state.doc, target.pos, nextIndents)
+        const indent = nextFlatListIndent(currentIndent, direction, maxIndent)
+        nextIndents.set(target.pos, indent)
         return { ...target, indent }
       })
       .filter((target) => target.indent !== (Number(target.node.attrs.indent) || 0))
 
-    if (changes.length === 0) return false
+    // Tab on an item that cannot nest deeper does nothing, but is still handled:
+    // otherwise the browser would move focus out of the editor.
+    if (changes.length === 0) return direction > 0 && targets.length > 0
 
     if (dispatch) {
       const transaction = state.tr
@@ -502,6 +534,12 @@ const toggleBlockContextMenu: Command = (state, dispatch) => {
   return true
 }
 
+const requestBlockMove: Command = (_state, dispatch) => {
+  const request = migratedEditorPlatform().requestBlockMove
+  if (!request) return false
+  return dispatch ? request() : true
+}
+
 function buildKeymap(schema: Schema) {
   const keys: { [key: string]: Command } = {}
 
@@ -556,6 +594,8 @@ function buildKeymap(schema: Schema) {
   keys["Ctrl-Shift-ArrowDown"] = moveBlocks("down")
   keys["Mod-d"] = duplicateBlocks
   keys["Mod-D"] = duplicateBlocks
+  keys["Mod-Shift-m"] = requestBlockMove
+  keys["Mod-Shift-M"] = requestBlockMove
   keys["Mod-a"] = stagedBlockSelection("close")
   keys["Mod-/"] = toggleBlockContextMenu
   const deleteSelectionOrEmptyBlock = chainCommands(

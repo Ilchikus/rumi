@@ -99,7 +99,7 @@ function topLevelBlocks(state: EditorState): TopLevelBlock[] {
   return blocks
 }
 
-function currentTopLevelBlockPos(state: EditorState): number | null {
+export function currentTopLevelBlockPos(state: EditorState): number | null {
   if (state.selection instanceof StructuralCaretSelection) {
     return structuralCaretContext(
       state.selection.$head,

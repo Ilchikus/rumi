@@ -1707,3 +1707,9 @@
 .rumi-link-preview dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 4px 12px; margin: 10px 0; }
 .rumi-link-preview dt { color: hsl(var(--muted-foreground)); }
 .rumi-link-preview dd { margin: 0; }
+
+.rumi-find-match { background: hsl(var(--primary) / 0.2); border-radius: 2px; }
+.rumi-find-match-active { background: hsl(var(--primary) / 0.5); }
+
+/* A sidebar item or database row under dragged blocks. */
+[data-block-drop-active] { background-color: hsl(var(--primary) / 0.2) !important; }

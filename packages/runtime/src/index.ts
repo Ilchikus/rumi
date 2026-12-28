@@ -1,9 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type {
+  AppendToPageRequest,
+  AppendToPageResult,
   AssetListItem,
   AssetListResult,
   CheckpointRequest,
@@ -71,7 +74,7 @@ import {
   type SetWorkspaceItemIconRequest
 } from "@rumi/contracts";
 import { DATABASE_PROPERTY_OPTION_COLORS } from "@rumi/contracts";
-import { parseMarkdownFile, serializeMarkdownFile } from "@rumi/markdown";
+import { parseMarkdownFile, rebaseMarkdownReferences, serializeMarkdownFile } from "@rumi/markdown";
 import {
   classifyFilePath,
   cleanWorkspaceName,
@@ -607,6 +610,52 @@ export class WorkspaceRuntime {
     };
   }
 
+  async appendToPage(request: AppendToPageRequest): Promise<AppendToPageResult> {
+    const added = request.markdownBody.replace(/\r\n/gu, "\n").replace(/^\n+|\s+$/gu, "");
+    if (!added) throw new Error("There is nothing to add");
+
+    const { path: relPath } = await this.resolvePageTarget(request.path);
+    const sourcePath = request.sourcePath
+      ? (await this.resolvePageTarget(request.sourcePath)).path
+      : null;
+    if (sourcePath === relPath) throw new Error("The content is already on this page");
+    const markdown = sourcePath ? this.rebaseReferences(added, sourcePath, relPath) : added;
+    const absolutePath = this.resolveAbsolutePath(relPath);
+
+    let currentContent = await fs.readFile(absolutePath, "utf8");
+    for (;;) {
+      await this.revisions.captureBaseline(relPath, currentContent, "editor");
+      // Capturing takes time in which the page can be saved from elsewhere.
+      const latestContent = await fs.readFile(absolutePath, "utf8");
+      if (latestContent === currentContent) break;
+      currentContent = latestContent;
+    }
+
+    const nextContent = appendMarkdown(currentContent, markdown);
+    await fs.writeFile(absolutePath, nextContent, "utf8");
+    await this.workspaceIndex.indexPath(relPath);
+    const version = hashText(nextContent);
+    this.workspaceWatcher?.recordInternalPageWrite(relPath, version);
+    this.revisions.noteActivity(relPath, nextContent, "editor");
+
+    const event: RumiEvent = {
+      name: "page.changed",
+      path: relPath,
+      version,
+      contentHash: version,
+      changedBy: "page.append",
+      affects: ["body"]
+    };
+    this.events.publish(event);
+    return { status: "ok", path: relPath, version, events: [event] };
+  }
+
+  private rebaseReferences(markdown: string, sourcePath: string, targetPath: string): string {
+    return rebaseMarkdownReferences(markdown, sourcePath, targetPath, (candidate) =>
+      existsSync(this.resolveAbsolutePath(candidate))
+    ).markdown;
+  }
+
   async createPage(request: CreatePageRequest): Promise<WorkspaceMutationResult> {
     const parentPath = normalizeWorkspacePath(request.parentPath);
     const pageName = ensureMarkdownName(cleanWorkspaceName(request.name));
@@ -933,9 +982,16 @@ export class WorkspaceRuntime {
       this.resolveAbsolutePath.bind(this)
     );
     const absolutePath = this.resolveAbsolutePath(recordPath);
+    const frontmatter = request.frontmatter ?? {};
+    const sourcePath = request.sourcePath
+      ? (await this.resolvePageTarget(request.sourcePath)).path
+      : null;
+    const markdownBody = sourcePath
+      ? this.rebaseReferences(request.markdownBody ?? "", sourcePath, recordPath)
+      : request.markdownBody ?? "";
     const recordContent = serializeMarkdownFile(
-      request.frontmatter ?? {},
-      request.markdownBody ?? ""
+      frontmatter,
+      Object.keys(frontmatter).length === 0 ? withoutFrontmatterOpening(markdownBody) : markdownBody
     );
 
     await fs.writeFile(
@@ -2872,4 +2928,18 @@ function saveSource(reason: SavePageRequest["reason"]): "editor" | "api" | "cli"
   }
 
   return reason === "cli" ? "cli" : reason === "api" ? "api" : "runtime";
+}
+
+/** Adds Markdown below the existing body; every existing byte before it stays. */
+function appendMarkdown(content: string, markdown: string): string {
+  const eol = content.includes("\r\n") ? "\r\n" : "\n";
+  const added = `${markdown.replace(/\n/gu, eol)}${content === "" || content.endsWith("\n") ? eol : ""}`;
+  if (content.trim() === "") return withoutFrontmatterOpening(added);
+  if (parseMarkdownFile(content).body.trim() === "") return `${content.trimEnd()}${eol}${added}`;
+  return `${content.replace(/(?:\r?\n)+$/u, "")}${eol}${eol}${added}`;
+}
+
+// A page that starts with a divider would read as frontmatter.
+function withoutFrontmatterOpening(markdown: string): string {
+  return /^---\r?\n/u.test(markdown) ? `\n${markdown}` : markdown;
 }

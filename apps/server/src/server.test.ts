@@ -426,6 +426,31 @@ describe("Rumi server API", () => {
     await server.close();
   });
 
+  it("appends moved Markdown to a page and rejects a request without content", async () => {
+    const root = await tempWorkspace();
+    const filePath = path.join(root, "Idea.md");
+    await fs.writeFile(filePath, "# Idea\n", "utf8");
+    await fs.writeFile(path.join(root, "Other.md"), "- moved\n", "utf8");
+    const { server } = await createRumiServer({ workspacePath: root });
+    const append = (payload: object) => server.inject({ method: "POST", url: "/api/page/append", payload });
+
+    const response = await append({ path: "Idea.md", markdownBody: "- moved", sourcePath: "Other.md" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ status: "ok", path: "Idea.md" });
+    expect(await fs.readFile(filePath, "utf8")).toBe("# Idea\n\n- moved\n");
+
+    for (const payload of [{ path: "Idea.md", markdownBody: " \n" }, { markdownBody: "text" }]) {
+      const rejected = await append(payload);
+      expect(rejected.statusCode).toBe(400);
+      expect(rejected.json()).toMatchObject({ error: { code: "invalid_append" } });
+    }
+    expect((await append({ path: "../outside.md", markdownBody: "text" })).statusCode)
+      .toBeGreaterThanOrEqual(400);
+    expect(await fs.readFile(filePath, "utf8")).toBe("# Idea\n\n- moved\n");
+
+    await server.close();
+  });
+
   it("streams page.changed events after API saves", async () => {
     const root = await tempWorkspace();
     await fs.writeFile(path.join(root, "Idea.md"), "# Idea", "utf8");

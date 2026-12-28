@@ -36,6 +36,8 @@ export class RevisionStore {
   private readonly idleMs: number;
   private pathIndex: ObjectPathIndex | null = null;
   private revisionEntries: RevisionEntry[] | null = null;
+  /** The oldest revision date by object, for the entries counted so far. */
+  private readonly firstRevisions = { entryCount: 0, byObject: new Map<string, string>() };
   private readonly pending = new Map<string, PendingCheckpoint>();
   private writeQueue: Promise<unknown> = Promise.resolve();
 
@@ -146,7 +148,25 @@ export class RevisionStore {
     const entries = await this.loadRevisionEntries();
     return entries
       .filter((entry) => entry.objectId === objectId)
+      // Entries are stored oldest first; keep the newest first within one millisecond.
+      .reverse()
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  }
+
+  /** The date of the oldest revision of each given file, also from before it was renamed. */
+  async firstRevisionTimes(contentPaths: readonly string[]): Promise<Map<string, string>> {
+    const [{ byPath }, entries] = await Promise.all([this.loadPathIndex(), this.loadRevisionEntries()]);
+    const { byObject } = this.firstRevisions;
+    for (; this.firstRevisions.entryCount < entries.length; this.firstRevisions.entryCount += 1) {
+      const { objectId, createdAt } = entries[this.firstRevisions.entryCount]!;
+      const known = byObject.get(objectId);
+      if (known === undefined || createdAt < known) byObject.set(objectId, createdAt);
+    }
+    return new Map(contentPaths.flatMap((contentPath) => {
+      const objectId = byPath[normalizeWorkspacePath(contentPath)];
+      const first = objectId === undefined ? undefined : byObject.get(objectId);
+      return first === undefined ? [] : [[contentPath, first] as const];
+    }));
   }
 
   async get(revisionId: string): Promise<RevisionContentResult> {

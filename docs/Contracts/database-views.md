@@ -3,7 +3,7 @@ status: accepted
 area: database
 owner: shared
 created: 2026-07-23
-updated: 2026-07-23
+updated: 2026-12-28
 ---
 # Database Views
 
@@ -96,6 +96,12 @@ owns evaluation.
 
 The title is available to filters as the reserved logical property `title`.
 
+The reserved date properties `file.created` and `file.changed` are available to `columns`, `sorts`,
+and `filters` of every view, following
+[Decision 032](../Decisions/032-file-times-as-properties.md). They are read-only and are not listed
+in `properties`. They are labelled Created time and Changed time, and are hidden until shown. Their
+filters compare the calendar day in the query's `timeZone`.
+
 ### Operators By Property Type
 
 | Property type | Operators | Value control |
@@ -124,6 +130,9 @@ Incomplete draft rules stay in the open filter UI but are not saved or sent to a
 view's saved filters and sorts. Optional transient request filters, such as title search, are
 combined with the saved root group using `and`. Explicit transient sorts override saved sorts for
 that request only.
+
+Records carry `createdAt` and `changedAt` as ISO timestamps. An optional `timeZone` (an IANA name)
+sets the day that file-time filters use; an unknown one is rejected.
 
 Querying without `viewId` remains an unfiltered database query for CLI, tests, and general clients.
 An unknown explicit view ID is an error rather than silently returning the wrong configured view.
@@ -205,6 +214,8 @@ source control for an embed; it does not fork table, toolbar, selection, or view
 - A record-page property menu contains `Hide on record pages`. The record-page properties control
   lists hidden schema properties so they can be restored.
 - Visibility changes never alter record frontmatter.
+- The Name header menu's `Sort by` submenu lists every property, including hidden ones. Choosing one
+  again reverses the order, then clears it.
 
 ### Search And Bulk Selection
 

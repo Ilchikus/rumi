@@ -1,6 +1,8 @@
 import type {
   AppInfoResult,
   AppUpdateResult,
+  AppendToPageRequest,
+  AppendToPageResult,
   AssetListResult,
   AuthLoginRequest,
   AuthSessionResult,
@@ -167,6 +169,16 @@ export class RumiApiClient {
     });
   }
 
+  async appendToPage(request: AppendToPageRequest): Promise<AppendToPageResult> {
+    return this.request<AppendToPageResult>("/api/page/append", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json"
+      },
+      body: JSON.stringify(request)
+    });
+  }
+
   async updateImagePresentation(
     request: UpdateImagePresentationRequest
   ): Promise<UpdateImagePresentationResult> {
@@ -261,7 +273,8 @@ export class RumiApiClient {
     return this.request<QueryDatabaseResult>("/api/database/query", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(request)
+      // Days of file times are the reader's days, wherever the server runs.
+      body: JSON.stringify({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...request })
     });
   }
 

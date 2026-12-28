@@ -1,14 +1,20 @@
-import { isReservedPropertyName } from "@rumi/contracts";
+import {
+  isReservedPropertyName,
+  reservedPropertyNameMessage,
+  type FileTimeProperty
+} from "@rumi/contracts";
 import { BracketsCurly } from "@phosphor-icons/react/dist/csr/BracketsCurly";
 import { CalendarBlank } from "@phosphor-icons/react/dist/csr/CalendarBlank";
 import { CheckSquare } from "@phosphor-icons/react/dist/csr/CheckSquare";
 import { Hash } from "@phosphor-icons/react/dist/csr/Hash";
+import { ClockCounterClockwise } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
 import { ListBullets } from "@phosphor-icons/react/dist/csr/ListBullets";
 import { Stack } from "@phosphor-icons/react/dist/csr/Stack";
 import { Tag } from "@phosphor-icons/react/dist/csr/Tag";
 import { TextT } from "@phosphor-icons/react/dist/csr/TextT";
 import { cloneElement, useId, useState } from "react";
 import type { ReactElement } from "react";
+import { propertyLabel } from "../../lib/fileTimes";
 import { cn } from "../../lib/utils";
 import {
   DropdownMenu,
@@ -27,6 +33,9 @@ export interface PropertyCreateMenuProps<T extends string = string> {
   existingNames: readonly string[];
   disabled?: boolean;
   onCreate: (name: string, type: T) => Promise<boolean>;
+  /** File times not shown yet. They exist already, so choosing one shows it at once. */
+  fileTimes?: readonly FileTimeProperty[];
+  onShowFileTime?: (property: FileTimeProperty) => void;
 }
 
 export function propertyTypeIndexForQuery<T extends string>(
@@ -61,7 +70,7 @@ export function propertyCreateNameError(
   const propertyName = name.trim();
   if (!propertyName) return "Enter a property name.";
   if (isReservedPropertyName(propertyName)) {
-    return "“icon” is reserved for the item icon.";
+    return reservedPropertyNameMessage(propertyName);
   }
   if (existingNames.some(
     (existing) => existing.toLocaleLowerCase() === propertyName.toLocaleLowerCase()
@@ -76,7 +85,9 @@ export function PropertyCreateMenu<T extends string>({
   types,
   existingNames,
   disabled = false,
-  onCreate
+  onCreate,
+  fileTimes = [],
+  onShowFileTime
 }: PropertyCreateMenuProps<T>): ReactElement {
   const typeListId = useId();
   const defaultIndex = Math.max(0, types.findIndex((type) => type.value === "text"));
@@ -250,6 +261,28 @@ export function PropertyCreateMenu<T extends string>({
         >
           {creating ? "Creating…" : `Create ${activeType?.label ?? "property"}`}
         </button>
+
+        {onShowFileTime && fileTimes.length > 0 && (
+          <div className="mt-2 border-t border-border pt-2" role="group" aria-label="From the file">
+            <p className="mb-1 text-[11px] font-medium text-muted-foreground">From the file</p>
+            {fileTimes.map((property) => (
+              <button
+                key={property}
+                type="button"
+                className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                disabled={creating}
+                onClick={() => {
+                  onShowFileTime(property);
+                  setOpen(false);
+                  reset();
+                }}
+              >
+                <ClockCounterClockwise size={16} aria-hidden="true" />
+                {propertyLabel(property)}
+              </button>
+            ))}
+          </div>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

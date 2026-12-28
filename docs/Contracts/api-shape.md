@@ -41,7 +41,8 @@ configuration domains, and returns the applied result. The official client never
 
 Opening a Markdown record directly inside a database includes its database path, schema, and schema
 version in the page response. This lets any client render typed record properties without querying
-or downloading every database record. Creating a select option is a versioned database-schema
+or downloading every database record. Page responses and database records include
+`createdAt` and `changedAt`, and a saved page returns its new `changedAt`. Creating a select option is a versioned database-schema
 command; the client does not write `.db.md` directly.
 
 Opening any page also includes its typed shared presentation and an independent presentation
@@ -50,6 +51,11 @@ patch field (integer CSS-pixel width or `left`/`center`/`full` alignment), and a
 presentation version. It merges that patch and returns the complete updated page presentation or a
 conflict. The client never reads or writes `.rumi/presentation.json` directly, and the API does not
 expose a generic arbitrary metadata object.
+
+`POST /api/page/append` accepts a page path, Markdown, and an optional `sourcePath`. It adds the
+Markdown to the end of the page and returns the written path, its new version, and events. A missing
+path or empty Markdown is rejected with 400 `invalid_append`. `POST /api/database/records` accepts the
+same optional `sourcePath`. With it, relative links and images are rewritten for the new location.
 
 Database view creation/update/deletion, record-page property visibility, and database property
 creation are also versioned domain commands. Database queries accept an optional stable view ID;

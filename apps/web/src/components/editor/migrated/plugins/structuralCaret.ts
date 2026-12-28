@@ -9,7 +9,7 @@ import {
   type StructuralCaretSide
 } from "../structuralCaretSelection"
 import { transactionLeavesEditorInactive } from "../inactiveBlockSelection"
-import { createDeleteBlocksTransaction } from "./multiBlockSelection"
+import { createDeleteBlocksTransaction, multiBlockSelectionKey } from "./multiBlockSelection"
 
 function dispatchStructuralCaret(
   view: EditorView,
@@ -186,6 +186,9 @@ export function structuralCaretPlugin(): Plugin {
             return enterStructuralCaret(view, 1, "vertical")
           case "Backspace":
           case "Delete":
+            // Highlighted blocks are what the key removes, not the block beside
+            // a caret left behind when they were selected with the mouse.
+            if (multiBlockSelectionKey.getState(view.state)?.selectedBlocks.length) return false
             return deleteAtStructuralCaret(view, event.key)
           default:
             return false

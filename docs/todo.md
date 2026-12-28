@@ -22,6 +22,22 @@
 - [x] table of contents: vertical guide lines for nested headings, like lists ([task](Tasks/M07-061-document-outline.md))
 - [x] block grip and + button too close to or outside the screen edge on narrow editors; keep the gutter, hide them below sm ([task](Tasks/M07-064-hover-controls-gutter.md))
 - [x] PDF embeds look bad: lightweight inline preview ([task](Tasks/M07-065-pdf-embed-preview.md))
+- [x] sidebar database props visibility, sort, filter ([task](Tasks/M07-070-sidebar-database-display.md)):
+    - [x] selector for property (-ies?) to display as labels next to text
+    - [x] sort/filter items in sidebar by prop
+    - [x] limit items loading
+    - [x] current item in sidebar when touching parent make them static; instead i want the child item become sticky with parent so it's always visible if off-viewport
+- [x] move blocks to other file ([task](Tasks/M07-069-move-blocks-to-another-page.md))
+    - [x] from block's context actions
+    - [x] shortkey
+    - [x] drag-n-drop
+- [x] drag-n-drop block into db ([task](Tasks/M07-069-move-blocks-to-another-page.md)):
+    - [x] into page - append to it
+    - [x] between rows - create new item
+- [x] `Cmd+F` already works as browser-native feature, let's keep that. But on `Cmd+Shift+F` i want to toggle the find-and-replace modal. good reference is how sublime text working in this regard. It should support regex and normal replacements, buttons to jump between occurences, replace next, replace all. this operation should be stored in the file's operations history to undo on Cmd+Z like any other change. ([task](Tasks/M07-068-find-and-replace.md))
+- [x] sometimes highlighted block(s) don't remove on delete keystroke ([task](Tasks/M07-067-delete-highlighted-blocks.md))
+- [x] [https://qs.ilchik.com/todo](https://qs.ilchik.com/todo) - double indent checkbox item lost it's block type on reload, i see literal `- []` instead of checkbox ([task](Tasks/M07-066-list-source-safety.md))
+- [x] created time and changed time available as properties throughout the app, with sort options ([task](Tasks/M07-071-created-and-changed-time.md))
 
 ## Backlog
 
@@ -30,17 +46,8 @@
 - [ ] Mobile editor header
 - [ ] Mobile zoom-in on focus (editor, login)
 - [ ] Block dnd and context actions on mobile
-- [ ] drag-n-drop block into db:
-    - [ ] into page - append to it
-    - [ ] between rows - create new item
-- [ ] `Cmd+F` already works as browser-native feature, let's keep that. But on `Cmd+Shift+F` i want to toggle the find-and-replace modal. good reference is how sublime text working in this regard. It should support regex and normal replacements, buttons to jump between occurences, replace next, replace all. this operation should be stored in the file's operations history to undo on Cmd+Z like any other change.
 - [ ] [Inline-code caret boundary](Tasks/xxx-inline-code-caret-boundary.md)
 - [ ] shortcut to delete text cursor __block__ - currently `cmd+a` then `delete` (should i tho?)
-- [ ] sidebar database props visibility, sort, filter:
-    - [ ] selector for property (-ies?) to display as labels next to text
-    - [ ] sort/filter items in sidebar by prop
-    - [ ] limit items loading
-    - [ ] current item in sidebar when touching parent make them static; instead i want the child item become sticky with parent so it's always visible if off-viewport
 
 ## To think
 

@@ -38,6 +38,7 @@ export function parseMarkdown(markdown: string, schema: Schema): ProseMirrorNode
     .use(remarkParse)
     .use(remarkGfm)
     .parse(preprocessed) as Root
+  removeEmptyItemMarkers(tree)
   demoteImplicitSourceLinks(tree, preprocessed)
   normalizeTaskListItems(tree)
 
@@ -81,10 +82,28 @@ function demoteImplicitSourceLinks(node: Root | RootContent, source: string): vo
   }) as typeof node.children
 }
 
+// CommonMark reads an empty item directly below another item's text as something
+// else: `- text` then an indented `- ` is a heading underline, which drops the
+// text's list item, and `*` or `1.` is more text. The parser sees this private-use
+// character as the item's content, and it is removed again from the tree.
+const EMPTY_ITEM_CONTENT = "\uE0F1"
+const LIST_ITEM_LINE = /^\s*(?:[-+*]|\d{1,9}[.)])(?:\s|$)/u
+const EMPTY_LIST_ITEM_LINE = /^\s*(?:[-+*]|\d{1,9}[.)])\s*$/u
+
+function removeEmptyItemMarkers(node: Root | RootContent): void {
+  if (!("children" in node) || !Array.isArray(node.children)) return
+  node.children = node.children.filter((child) =>
+    !(child.type === "text" && child.value === EMPTY_ITEM_CONTENT)
+  ) as typeof node.children
+  for (const child of node.children) removeEmptyItemMarkers(child as RootContent)
+}
+
 // Pre-process custom markdown syntax into HTML that can be parsed
 function preprocessCustomSyntax(markdown: string): string {
   const lines = markdown.split("\n")
   let activeFence: { character: "`" | "~"; length: number } | null = null
+  // Whether the current unbroken run of lines contains a list item.
+  let inListRun = false
 
   return lines.map((line) => {
     const fence = line.match(/^ {0,3}(`{3,}|~{3,})/)
@@ -101,8 +120,13 @@ function preprocessCustomSyntax(markdown: string): string {
         character: fence[1][0] as "`" | "~",
         length: fence[1].length
       }
+      inListRun = false
       return line
     }
+
+    if (!line.trim()) inListRun = false
+    else if (inListRun && EMPTY_LIST_ITEM_LINE.test(line)) return `${line.trimEnd()} ${EMPTY_ITEM_CONTENT}`
+    else if (LIST_ITEM_LINE.test(line)) inListRun = true
 
     // Four-space and tab indentation are Markdown code blocks. Nested list
     // markers remain eligible for Rumi inline formatting.
@@ -228,8 +252,7 @@ interface PositionedBlock {
 // Blocks are normally separated by one blank line, or none between list
 // items. Each additional blank line is an empty paragraph, which is how the
 // serializer stores them. Only blank lines directly before a block count, so
-// source the flat model skips (extra list-item paragraphs, comments) never
-// turns into empty paragraphs.
+// skipped source such as comments never turns into empty paragraphs.
 function convertBlockSequence(
   children: RootContent[],
   schema: Schema,
@@ -241,7 +264,7 @@ function convertBlockSequence(
 
   for (const [childIndex, child] of children.entries()) {
     if (child.type === "list") {
-      positioned.push(...convertListPositioned(child, schema, 0))
+      positioned.push(...convertListPositioned(child, schema, 0, sourceLines))
       continue
     }
 
@@ -326,7 +349,7 @@ function convertBlock(
     case "heading":
       return convertHeading(node, schema)
     case "list":
-      return convertListPositioned(node, schema, 0).map((block) => block.node)
+      return convertListPositioned(node, schema, 0, sourceLines).map((block) => block.node)
     case "blockquote":
       return convertBlockquote(node, schema, sourceLines)
     case "code":
@@ -406,12 +429,17 @@ function convertHeading(node: Heading, schema: Schema): ProseMirrorNode {
 }
 
 // Convert list to flat blocks (bullet_item, numbered_item, or task_item)
-function convertListPositioned(node: List, schema: Schema, indent: number): PositionedBlock[] {
+function convertListPositioned(
+  node: List,
+  schema: Schema,
+  indent: number,
+  sourceLines: string[]
+): PositionedBlock[] {
   const isTaskList = node.children.some(item => typeof item.checked === "boolean")
   const blocks: PositionedBlock[] = []
 
   for (const item of node.children) {
-    const itemBlocks = convertListItemFlat(item, schema, node.ordered, isTaskList, indent)
+    const itemBlocks = convertListItemFlat(item, schema, node.ordered, isTaskList, indent, sourceLines)
     blocks.push(...itemBlocks)
   }
 
@@ -424,7 +452,8 @@ function convertListItemFlat(
   schema: Schema,
   isOrdered: boolean,
   isTask: boolean,
-  indent: number
+  indent: number,
+  sourceLines: string[]
 ): PositionedBlock[] {
   const blocks: PositionedBlock[] = []
   const startLine = node.position?.start.line
@@ -444,30 +473,43 @@ function convertListItemFlat(
 
   if (!nodeType) return blocks
 
-  // Process children - first paragraph becomes the item content,
-  // nested lists become deeper items
-  let firstParagraphProcessed = false
+  // The first paragraph or heading becomes the item content and nested lists
+  // become deeper items. The flat model cannot nest anything else in an item, so
+  // those blocks follow it at the top level instead of being dropped.
+  let contentProcessed = false
 
   for (const child of node.children) {
-    if (child.type === "paragraph" && !firstParagraphProcessed) {
-      // Convert paragraph content to inline content for the list item
-      const inline = convertInlineContent((child as Paragraph).children, schema)
+    if ((child.type === "paragraph" || child.type === "heading") && !contentProcessed && blocks.length === 0) {
       blocks.push({
-        node: nodeType.create(attrs, inline),
+        node: nodeType.create(attrs, convertInlineContent(child.children, schema)),
         startLine,
         endLine: child.position?.end.line
       })
-      firstParagraphProcessed = true
-    } else if (child.type === "list") {
-      // Nested list - recurse with increased indent
-      const nestedBlocks = convertListPositioned(child as List, schema, indent + 1)
-      blocks.push(...nestedBlocks)
+      contentProcessed = true
+      continue
     }
-    // Other block types after the first paragraph are skipped in flat model
+
+    if (!contentProcessed) {
+      blocks.push({ node: nodeType.create(attrs), startLine, endLine: startLine })
+      contentProcessed = true
+    }
+
+    if (child.type === "list") {
+      blocks.push(...convertListPositioned(child as List, schema, indent + 1, sourceLines))
+      continue
+    }
+
+    const converted = convertBlock(child as RootContent, schema, sourceLines)
+    if (!converted) continue
+    const nodes = Array.isArray(converted) ? converted : [converted]
+    nodes.forEach((block, index) => blocks.push({
+      node: block,
+      startLine: index === 0 ? child.position?.start.line : undefined,
+      endLine: index === nodes.length - 1 ? child.position?.end.line : undefined
+    }))
   }
 
-  // If no paragraph was found, create an empty item
-  if (!firstParagraphProcessed) {
+  if (!contentProcessed) {
     blocks.push({ node: nodeType.create(attrs), startLine, endLine: startLine })
   }
 
@@ -765,6 +807,32 @@ export function serializeMarkdown(doc: ProseMirrorNode): string {
   return result
 }
 
+const LIST_ITEM_TYPES = new Set(["bullet_item", "numbered_item", "task_item"])
+
+/**
+ * The nesting level each list item among `parent`'s children is saved at, by
+ * child index. Markdown can only nest an item one level below the item it
+ * belongs to, but an item can sit deeper than that after its parent was deleted
+ * or moved. Such an item takes the deepest level its list allows, instead of
+ * being written with an indent that Markdown reads as text or code.
+ */
+export function listItemLevels(parent: ProseMirrorNode): Map<number, number> {
+  const levels = new Map<number, number>()
+  let openIndents: number[] = []
+  parent.forEach((node, _offset, index) => {
+    if (isEmptyParagraph(node)) return
+    if (!LIST_ITEM_TYPES.has(node.type.name)) {
+      openIndents = []
+      return
+    }
+    const indent: number = node.attrs.indent || 0
+    while (openIndents.length > 0 && openIndents[openIndents.length - 1] >= indent) openIndents.pop()
+    levels.set(index, openIndents.length)
+    openIndents.push(indent)
+  })
+  return levels
+}
+
 /**
  * The number of each numbered item among `parent`'s children, by child index.
  * The file and the editor both number lists with this, so they always agree.
@@ -774,6 +842,7 @@ export function serializeMarkdown(doc: ProseMirrorNode): string {
  */
 export function numberedItemNumbers(parent: ProseMirrorNode): Map<number, number> {
   const numbers = new Map<number, number>()
+  const levels = listItemLevels(parent)
   let counters: number[] = []
   parent.forEach((node, _offset, index) => {
     if (isEmptyParagraph(node)) return
@@ -781,7 +850,7 @@ export function numberedItemNumbers(parent: ProseMirrorNode): Map<number, number
       counters = []
       return
     }
-    const level: number = node.attrs.indent || 0
+    const level = levels.get(index) ?? 0
     counters = counters.slice(0, level + 1)
     counters[level] = (counters[level] ?? 0) + 1
     numbers.set(index, counters[level])
@@ -791,9 +860,11 @@ export function numberedItemNumbers(parent: ProseMirrorNode): Map<number, number
 
 function serializeBlocks(parent: ProseMirrorNode, lines: string[], indent: string): void {
   const numbers = numberedItemNumbers(parent)
+  const levels = listItemLevels(parent)
+  // Marker widths of the items the current one is nested in, outermost first.
+  let markerWidths: number[] = []
   let prevNodeType: string | null = null
 
-  const listItemTypes = ["bullet_item", "numbered_item", "task_item"]
   let firstContentIndex = -1
   let lastContentIndex = -1
   parent.forEach((node, _, index) => {
@@ -804,8 +875,8 @@ function serializeBlocks(parent: ProseMirrorNode, lines: string[], indent: strin
 
   parent.forEach((node, _, index) => {
     const typeName = node.type.name
-    const isListItem = listItemTypes.includes(typeName)
-    const wasListItem = prevNodeType !== null && listItemTypes.includes(prevNodeType)
+    const isListItem = LIST_ITEM_TYPES.has(typeName)
+    const wasListItem = prevNodeType !== null && LIST_ITEM_TYPES.has(prevNodeType)
 
     // An empty paragraph between blocks is one blank line beyond the normal
     // separator. Leading and trailing empty paragraphs are not stored.
@@ -823,7 +894,16 @@ function serializeBlocks(parent: ProseMirrorNode, lines: string[], indent: strin
       lines.push("")
     }
 
-    serializeBlock(node, lines, indent, numbers.get(index))
+    const listNumber = numbers.get(index)
+    let itemIndent = indent
+    if (isListItem) {
+      markerWidths = markerWidths.slice(0, levels.get(index) ?? 0)
+      itemIndent += " ".repeat(markerWidths.reduce((total, width) => total + width, 0))
+      // Four columns per level, or more below numbers such as `100.`, whose
+      // content starts further right.
+      markerWidths.push(typeName === "numbered_item" ? Math.max(4, `${listNumber}. `.length) : 4)
+    }
+    serializeBlock(node, lines, itemIndent, listNumber)
     prevNodeType = typeName
 
     // End a final list with a blank line; trailing empty paragraphs are not stored.
@@ -850,25 +930,19 @@ function serializeBlock(node: ProseMirrorNode, lines: string[], indent: string, 
       lines.push("")
       break
 
-    case "bullet_item": {
-      const itemIndent = node.attrs.indent || 0
-      const indentStr = "    ".repeat(itemIndent)
-      lines.push(indent + indentStr + "- " + serializeInline(node))
+    // For list items `indent` already includes their nesting level.
+    case "bullet_item":
+      lines.push(indent + "- " + serializeInline(node))
       break
-    }
 
-    case "numbered_item": {
-      const indentStr = "    ".repeat(node.attrs.indent || 0)
-      lines.push(indent + indentStr + `${listNumber}. ` + serializeInline(node))
+    case "numbered_item":
+      lines.push(indent + `${listNumber}. ` + serializeInline(node))
       break
-    }
 
     case "task_item": {
-      const itemIndent = node.attrs.indent || 0
       const checkbox = node.attrs.checked ? "[x]" : "[ ]"
-      const indentStr = "    ".repeat(itemIndent)
       const content = serializeInline(node)
-      lines.push(indent + indentStr + `- ${checkbox}` + (content ? ` ${content}` : ""))
+      lines.push(indent + `- ${checkbox}` + (content ? ` ${content}` : ""))
       break
     }
 

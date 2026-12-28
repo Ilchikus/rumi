@@ -4,6 +4,30 @@ This is a short, product-focused record of changes shipped in the public `@rumi-
 package. It describes what changed for people using Rumi rather than implementation details. New
 entries go first; releases without meaningful product-behavior changes may be omitted.
 
+## 0.1.21 — 2026-12-28
+
+- Databases in the sidebar can show properties as labels and sort and filter their items. Open
+**Sidebar display** in the database's menu. The settings stay in your browser and do not change the
+database for anyone else.
+- Added Created time and Changed time to every page and database item. Show them as table columns,
+sidebar labels or page properties, and sort and filter by them. They come from the file, so nothing
+is added to your Markdown.
+- Sort a database table by any property, even a hidden one, with **Sort by** in the Name column's
+menu.
+- Long databases list 50 items in the sidebar, with Show more for the rest. The open item stays
+visible below its parents while you scroll.
+- Move blocks to another page or database with **Move to…** in the block menu, with
+Command/Ctrl+Shift+M, or by dragging them onto the sidebar. Links and images keep working.
+- Drag blocks into a database table: onto a row to add them to that item, or between rows to create
+a new item.
+- Added find and replace for the open page on Command/Ctrl+Shift+F, with case, whole-word and
+regular-expression options. Replace all is a single undo step.
+- Fixed nested checkboxes and other list items turning into plain text such as `- []` after a
+reload. Tab now nests an item at most one level below the one above it.
+- Fixed quotes, code and other content inside list items being lost when a page written elsewhere
+was opened and saved.
+- Delete now always removes highlighted blocks, and Undo brings them back right away.
+
 ## 0.1.20 — 2026-12-09
 
 - Added an On this page menu to the top bar and shareable heading links, including links into another

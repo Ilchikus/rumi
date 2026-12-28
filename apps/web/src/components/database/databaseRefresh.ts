@@ -19,3 +19,12 @@ export function databaseRefreshRevisionFor(
 ): number {
   return (revisions[ALL_DATABASES_KEY] ?? 0) + (revisions[databasePath] ?? 0);
 }
+
+export function mergeDatabaseRefreshRevisions(
+  left: DatabaseRefreshRevisions,
+  right: DatabaseRefreshRevisions
+): DatabaseRefreshRevisions {
+  const merged: Record<string, number> = { ...left };
+  for (const [key, revision] of Object.entries(right)) merged[key] = (merged[key] ?? 0) + revision;
+  return merged;
+}

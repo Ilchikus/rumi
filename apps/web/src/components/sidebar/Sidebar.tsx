@@ -2,19 +2,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactElement } from "react";
 import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRight } from "@phosphor-icons/react/dist/csr/CaretRight";
+import { CheckSquare } from "@phosphor-icons/react/dist/csr/CheckSquare";
 import { DotsThree } from "@phosphor-icons/react/dist/csr/DotsThree";
 import { FileText } from "@phosphor-icons/react/dist/csr/FileText";
 import { Folder } from "@phosphor-icons/react/dist/csr/Folder";
 import { FolderOpen } from "@phosphor-icons/react/dist/csr/FolderOpen";
 import { FolderPlus } from "@phosphor-icons/react/dist/csr/FolderPlus";
+import { Funnel } from "@phosphor-icons/react/dist/csr/Funnel";
 import { Gear } from "@phosphor-icons/react/dist/csr/Gear";
 import { Image } from "@phosphor-icons/react/dist/csr/Image";
 import { NotePencil } from "@phosphor-icons/react/dist/csr/NotePencil";
 import { Plus } from "@phosphor-icons/react/dist/csr/Plus";
 import { PushPin } from "@phosphor-icons/react/dist/csr/PushPin";
+import { Square } from "@phosphor-icons/react/dist/csr/Square";
 import { Table } from "@phosphor-icons/react/dist/csr/Table";
 import { Trash } from "@phosphor-icons/react/dist/csr/Trash";
-import type { WorkspaceNode } from "@rumi/contracts";
+import type { DatabasePropertyDefinition, WorkspaceNode } from "@rumi/contracts";
 import { sanitizeWorkspaceName } from "@rumi/workspace-format";
 import {
   AlertDialog,
@@ -42,9 +45,24 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger
 } from "../ui/dropdown-menu";
+import { propertyLabel } from "../../lib/fileTimes";
 import { cn } from "../../lib/utils";
+import { blockDropTargetProps } from "../editor/migrated/blockDropTarget";
 import { WorkspaceIcon } from "../icons/WorkspaceIcon";
 import { EditorHeaderIconButton } from "../layout/EditorHeaderIconButton";
+import type { DatabaseRefreshRevisions } from "../database/databaseRefresh";
+import { DatabaseOptionPill, optionForValue } from "../editor/DatabaseOptionPill";
+import { SidebarDatabaseDisplayDialog } from "./SidebarDatabaseDisplayDialog";
+import {
+  SIDEBAR_DATABASE_BATCH_SIZE,
+  sidebarDatabaseChildren,
+  sidebarPropertyLabels,
+  type SidebarDatabaseChildren,
+  type SidebarDatabaseDisplay,
+  type SidebarDatabaseDisplays,
+  type SidebarPropertyLabel
+} from "./sidebarDatabaseDisplay";
+import { useSidebarDatabases, type SidebarDatabaseApi } from "./useSidebarDatabases";
 import {
   readSidebarExpandedPaths,
   shouldRevealSelectionAncestors,
@@ -116,6 +134,10 @@ interface SidebarProps {
   onOpenTrash: () => void;
   settingsShortcut: string;
   trashShortcut: string;
+  api?: SidebarDatabaseApi;
+  databaseDisplays?: SidebarDatabaseDisplays;
+  databaseRefreshRevisions?: DatabaseRefreshRevisions;
+  onDatabaseDisplayChange?: (databasePath: string, display: SidebarDatabaseDisplay) => void;
 }
 
 export type SidebarCreateKind = WorkspaceItemCreateKind;
@@ -167,6 +189,9 @@ const TREE_ROW_PADDING_PX = 14;
 const CREATE_ROW_PADDING_PX = 39;
 const ENTITY_ICON_CLASS = "text-neutral-400";
 const EMPTY_STICKY_ANCESTOR_INDEXES = new Map<string, number>();
+const NO_DATABASE_DISPLAYS: SidebarDatabaseDisplays = {};
+const NO_REFRESH_REVISIONS: DatabaseRefreshRevisions = {};
+const ignoreDatabaseDisplay = () => undefined;
 
 export interface SidebarCreateTarget {
   parentPath: string;
@@ -188,7 +213,20 @@ interface VisibleTreeCreateRow {
   depth: number;
 }
 
-type VisibleTreeRow = VisibleTreeNodeRow | VisibleTreeCreateRow;
+interface VisibleTreeMoreRow {
+  type: "more";
+  key: string;
+  databasePath: string;
+  hiddenCount: number;
+  depth: number;
+}
+
+type VisibleTreeRow = VisibleTreeNodeRow | VisibleTreeCreateRow | VisibleTreeMoreRow;
+
+interface SidebarItemLabels {
+  labels: SidebarPropertyLabel[];
+  properties: Readonly<Record<string, DatabasePropertyDefinition>>;
+}
 
 type FloatingMenu = FloatingWorkspaceItemMenuState;
 
@@ -239,7 +277,11 @@ export function Sidebar({
   onOpenMedia,
   onOpenTrash,
   settingsShortcut,
-  trashShortcut
+  trashShortcut,
+  api,
+  databaseDisplays = NO_DATABASE_DISPLAYS,
+  databaseRefreshRevisions = NO_REFRESH_REVISIONS,
+  onDatabaseDisplayChange = ignoreDatabaseDisplay
 }: SidebarProps): ReactElement {
   const initialExpansionRef = useRef<InitialSidebarExpansion | null>(null);
   if (!initialExpansionRef.current) {
@@ -256,6 +298,27 @@ export function Sidebar({
   );
   const [renamingRowKey, setRenamingRowKey] = useState<string | null>(null);
   const [floatingMenu, setFloatingMenu] = useState<FloatingMenu | null>(null);
+  const [displayNode, setDisplayNode] = useState<WorkspaceNode | null>(null);
+  const [databaseLimits, setDatabaseLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const databaseResults = useSidebarDatabases({
+    api,
+    tree,
+    displays: databaseDisplays,
+    refreshRevisions: databaseRefreshRevisions,
+    onDisplayChange: onDatabaseDisplayChange
+  });
+  const itemLabels = useMemo(() => {
+    const labels = new Map<string, SidebarItemLabels>();
+    for (const [databasePath, result] of Object.entries(databaseResults)) {
+      const display = databaseDisplays[databasePath];
+      if (!display?.properties.length) continue;
+      const { properties } = result.schema;
+      for (const record of result.records) {
+        labels.set(record.path, { properties, labels: sidebarPropertyLabels(record, display, properties) });
+      }
+    }
+    return labels;
+  }, [databaseDisplays, databaseResults]);
   const pinnedPathSet = useMemo(() => new Set(pinnedPaths), [pinnedPaths]);
   const pinnedTreeNodes = useMemo(
     () => projectPinnedWorkspaceNodes(tree, pinnedPaths),
@@ -279,30 +342,41 @@ export function Sidebar({
     return new Map(paths.map((path, index) => [path, index] as const));
   }, [expandedPaths, selection?.nodePath]);
   const visibleTreeRows = useMemo(
-    () => flattenVisibleTreeRows(tree?.children ?? [], expandedPaths, createTarget),
-    [createTarget, expandedPaths, tree]
+    () => flattenVisibleTreeRows(
+      tree?.children ?? [],
+      expandedPaths,
+      createTarget,
+      (database) => sidebarDatabaseChildren(
+        database.children ?? [],
+        databaseDisplays[database.path],
+        databaseResults[database.path]?.records,
+        databaseLimits.get(database.path) ?? SIDEBAR_DATABASE_BATCH_SIZE,
+        selection?.nodePath ?? null
+      )
+    ),
+    [createTarget, databaseDisplays, databaseLimits, databaseResults, expandedPaths, selection?.nodePath, tree]
   );
   const activeRowIndex = selection
     ? visibleTreeRows.findIndex(
         (row) => row.type === "node" && row.node.path === selection.nodePath
       )
     : -1;
-  const firstStickyPath = stickyAncestorIndexes.keys().next().value as string | undefined;
+  // The open item sticks right below its ancestors. Without a visible branch
+  // above it, a nested item is hidden and nothing sticks.
+  const firstStickyPath = activeRowIndex < 0
+    ? undefined
+    : stickyAncestorIndexes.keys().next().value ?? selection?.nodePath;
   const stickyScopeStartIndex = firstStickyPath
     ? visibleTreeRows.findIndex(
         (row) => row.type === "node" && row.node.path === firstStickyPath
       )
     : -1;
-  const hasStickyScope =
-    stickyScopeStartIndex >= 0 && activeRowIndex > stickyScopeStartIndex;
+  const hasStickyScope = stickyScopeStartIndex >= 0;
   const rowsBeforeStickyScope = hasStickyScope
     ? visibleTreeRows.slice(0, stickyScopeStartIndex)
     : visibleTreeRows;
   const stickyScopeRows = hasStickyScope
-    ? visibleTreeRows.slice(stickyScopeStartIndex, activeRowIndex)
-    : [];
-  const rowsAfterStickyScope = hasStickyScope
-    ? visibleTreeRows.slice(activeRowIndex)
+    ? visibleTreeRows.slice(stickyScopeStartIndex)
     : [];
 
   const updateExpandedPaths = useCallback((
@@ -437,6 +511,11 @@ export function Sidebar({
     onConvertNode(node);
   }, [onConvertNode, onCreateTargetChange]);
 
+  const requestSidebarDisplay = useCallback((node: WorkspaceNode) => {
+    setFloatingMenu(null);
+    setDisplayNode(node);
+  }, []);
+
   const toggleExpanded = useCallback((path: string) => {
     updateExpandedPaths((current) => {
       const next = new Set(current);
@@ -515,6 +594,28 @@ export function Sidebar({
       );
     }
 
+    if (row.type === "more") {
+      return (
+        <button
+          key={row.key}
+          type="button"
+          className="flex h-8 w-full items-center gap-2 rounded-md pr-3 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+          style={{
+            paddingLeft: CREATE_ROW_PADDING_PX + row.depth * TREE_INDENT_PX,
+            ...(gridRow === undefined ? {} : { gridColumn: 1, gridRowStart: gridRow })
+          }}
+          data-sidebar-show-more=""
+          onClick={() => setDatabaseLimits((current) => new Map(current).set(
+            row.databasePath,
+            (current.get(row.databasePath) ?? SIDEBAR_DATABASE_BATCH_SIZE) + SIDEBAR_DATABASE_BATCH_SIZE
+          ))}
+        >
+          Show more
+          <span className="text-xs tabular-nums">{row.hiddenCount}</span>
+        </button>
+      );
+    }
+
     const pinnedRow = row.key.startsWith("pinned-node:");
     return (
       <TreeNode
@@ -524,6 +625,12 @@ export function Sidebar({
         {...(gridRow === undefined ? {} : { gridRow })}
         selection={selection}
         stickyAncestorIndexes={pinnedRow ? EMPTY_STICKY_ANCESTOR_INDEXES : stickyAncestorIndexes}
+        stickyActiveIndex={!pinnedRow && hasStickyScope && row.node.path === selection?.nodePath
+          ? stickyAncestorIndexes.size
+          : undefined}
+        itemLabels={itemLabels.get(row.node.path)}
+        filtered={!pinnedRow && Boolean(databaseDisplays[row.node.path]?.filters.length)}
+        onSidebarDisplay={api ? requestSidebarDisplay : undefined}
         expandedPaths={pinnedRow ? pinnedExpandedPaths : expandedPaths}
         projected={pinnedRow}
         renaming={renamingRowKey === row.key}
@@ -621,7 +728,6 @@ export function Sidebar({
                 )}
               </div>
             )}
-            {rowsAfterStickyScope.map((row) => renderVisibleTreeRow(row))}
           </div>
         ) : null}
       </div>
@@ -703,6 +809,19 @@ export function Sidebar({
           onSeeRevisions={onSeeRevisions}
           onChangeIcon={onChangeIcon}
           onDelete={requestDelete}
+          onSidebarDisplay={api ? requestSidebarDisplay : undefined}
+        />
+      )}
+      {api && (
+        <SidebarDatabaseDisplayDialog
+          api={api}
+          node={displayNode}
+          title={displayNode ? displayName(displayNode.name) : ""}
+          display={displayNode ? databaseDisplays[displayNode.path] : undefined}
+          onChange={(display) => {
+            if (displayNode) onDatabaseDisplayChange(displayNode.path, display);
+          }}
+          onClose={() => setDisplayNode(null)}
         />
       )}
     </aside>
@@ -715,6 +834,12 @@ interface TreeNodeProps {
   gridRow?: number;
   selection: SidebarSelection | null;
   stickyAncestorIndexes: ReadonlyMap<string, number>;
+  /** The open item's place below its sticky ancestors. */
+  stickyActiveIndex: number | undefined;
+  itemLabels: SidebarItemLabels | undefined;
+  /** The database lists only the items matching its sidebar filter. */
+  filtered: boolean;
+  onSidebarDisplay: ((node: WorkspaceNode) => void) | undefined;
   expandedPaths: Set<string>;
   projected: boolean;
   renaming: boolean;
@@ -744,6 +869,10 @@ function TreeNode({
   gridRow,
   selection,
   stickyAncestorIndexes,
+  stickyActiveIndex,
+  itemLabels,
+  filtered,
+  onSidebarDisplay,
   expandedPaths,
   projected,
   renaming,
@@ -775,24 +904,27 @@ function TreeNode({
     ? stickyAncestorIndexes.get(node.path)
     : undefined;
   const isActiveAncestor = stickyAncestorIndex !== undefined;
-  // Every footprint ends at the same stacked edge. The grid scope ends directly
-  // before the active row, so native sticky containment releases them together.
-  const stickyFootprintRows = isActiveAncestor
-    ? stickyAncestorIndexes.size - stickyAncestorIndex
-    : 0;
+  const stickyIndex = stickyAncestorIndex ?? stickyActiveIndex;
+  // Every footprint ends at the same stacked edge, below the open item. The
+  // grid scope runs to the end of the tree, so the open item and its ancestors
+  // stay in view together.
+  const stickyFootprintRows = stickyIndex === undefined
+    ? 0
+    : stickyAncestorIndexes.size + 1 - stickyIndex;
   const hasItemActions = workspaceItemActionModel(node, { pinned }).length > 0;
 
   const treeRow = (
     <div
       className={cn(
         "rumi-sidebar-node group relative flex h-8 items-center gap-1 rounded-md pr-3 text-sm",
-        isActiveAncestor && "pointer-events-auto bg-sidebar hover:bg-accent",
+        stickyIndex !== undefined && "pointer-events-auto",
+        isActiveAncestor && "bg-sidebar hover:bg-accent",
         !isActiveAncestor && !isSelected && "hover:bg-accent",
         isSelected && "bg-accent text-accent-foreground"
       )}
       style={{
         paddingLeft: TREE_ROW_PADDING_PX + depth * TREE_INDENT_PX,
-        ...(gridRow !== undefined && !isActiveAncestor
+        ...(gridRow !== undefined && stickyIndex === undefined
           ? {
               gridColumn: 1,
               gridRowStart: gridRow
@@ -800,6 +932,11 @@ function TreeNode({
           : {})
       }}
       data-sidebar-node="true"
+      {...(node.kind === "database"
+        ? blockDropTargetProps("database", node.path, displayName(node.name))
+        : node.kind === "page" || node.companionPath
+          ? blockDropTargetProps("page", node.companionPath ?? node.path, displayName(node.name))
+          : {})}
       data-sidebar-sticky-ancestor={isActiveAncestor ? "true" : undefined}
       data-sidebar-active-item={
         selection?.nodePath === node.path ? "true" : undefined
@@ -875,9 +1012,26 @@ function TreeNode({
         </button>
       )}
 
+      {!renaming && itemLabels && itemLabels.labels.length > 0 && (
+        <SidebarItemLabelList {...itemLabels} />
+      )}
+
+      {filtered && onSidebarDisplay && (
+        <button
+          type="button"
+          className="grid h-7 w-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-background/70 hover:text-foreground"
+          aria-label={`Sidebar filter of ${displayName(node.name)}`}
+          title="Filtered in the sidebar"
+          onClick={() => onSidebarDisplay(node)}
+        >
+          <Funnel size={14} weight="fill" />
+        </button>
+      )}
+
       {hasItemActions && (
         <NodeMenu
           node={node}
+          onSidebarDisplay={onSidebarDisplay}
           onCreate={onStartCreate}
           onCreateDefault={onCreateDefault}
           onCopy={onCopyNode}
@@ -899,7 +1053,9 @@ function TreeNode({
             "grid h-7 w-7 shrink-0 place-items-center rounded-md text-neutral-300 hover:bg-background/70 hover:text-muted-foreground focus-visible:opacity-100",
             pinned && !projected
               ? "opacity-100"
-              : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+              : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+            // Labels need the room of a pin that is not shown anyway.
+            itemLabels && !pinned && "hidden group-hover:grid group-focus-within:grid"
           )}
           aria-label={`${pinned ? "Unpin" : "Pin"} ${displayName(node.name)}`}
           aria-pressed={pinned}
@@ -917,7 +1073,7 @@ function TreeNode({
     </div>
   );
 
-  if (!isActiveAncestor || gridRow === undefined) {
+  if (stickyIndex === undefined || gridRow === undefined) {
     return treeRow;
   }
 
@@ -927,8 +1083,8 @@ function TreeNode({
       style={{
         gridColumn: 1,
         gridRow: `${gridRow} / span ${stickyFootprintRows}`,
-        top: stickyAncestorIndex * TREE_ROW_HEIGHT_PX,
-        zIndex: Math.max(1, 20 - stickyAncestorIndex)
+        top: stickyIndex * TREE_ROW_HEIGHT_PX,
+        zIndex: Math.max(1, 20 - stickyIndex)
       }}
       data-sidebar-sticky-footprint="true"
     >
@@ -937,8 +1093,44 @@ function TreeNode({
   );
 }
 
+function SidebarItemLabelList({ labels, properties }: SidebarItemLabels): ReactElement {
+  return (
+    <span className="flex max-w-[50%] shrink-0 items-center gap-1 overflow-hidden" data-sidebar-item-labels="">
+      {labels.map(({ property, type, values, checked, detail }) => {
+        if (type === "checkbox") {
+          const label = `${property}: ${checked ? "yes" : "no"}`;
+          return (
+            <span key={property} className="shrink-0 text-muted-foreground" role="img" aria-label={label} title={label}>
+              {checked ? <CheckSquare size={14} weight="fill" /> : <Square size={14} />}
+            </span>
+          );
+        }
+        if (type === "select" || type === "multi-select") {
+          return values.map((value) => (
+            <DatabaseOptionPill
+              key={`${property}:${value}`}
+              option={optionForValue(value, properties[property]?.options ?? [])}
+              className="max-w-24 px-1 py-0 text-[11px]"
+            />
+          ));
+        }
+        return (
+          <span
+            key={property}
+            className="max-w-24 truncate text-xs text-muted-foreground"
+            title={`${propertyLabel(property)}: ${detail ?? values.join(", ")}`}
+          >
+            {values.join(", ")}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 function NodeMenu({
   node,
+  onSidebarDisplay,
   pinned,
   onCreate,
   onCreateDefault,
@@ -952,6 +1144,7 @@ function NodeMenu({
   onDelete
 }: {
   node: WorkspaceNode;
+  onSidebarDisplay: ((node: WorkspaceNode) => void) | undefined;
   pinned: boolean;
   onCreate: (parentPath: string, kind: CreateKind) => void;
   onCreateDefault: (parentPath: string, kind: CreateKind) => Promise<void>;
@@ -981,6 +1174,7 @@ function NodeMenu({
       <DropdownMenuContent align="end">
         <WorkspaceItemMenuItems
           node={node}
+          onSidebarDisplay={onSidebarDisplay}
           pinned={pinned}
           onCreate={onCreate}
           onCreateDefault={onCreateDefault}
@@ -1698,6 +1892,7 @@ function flattenVisibleTreeRows(
   nodes: WorkspaceNode[],
   expandedPaths: ReadonlySet<string>,
   createTarget: SidebarCreateTarget | null,
+  databaseChildren: (database: WorkspaceNode) => SidebarDatabaseChildren,
   depth = 0,
   rows: VisibleTreeRow[] = []
 ): VisibleTreeRow[] {
@@ -1723,13 +1918,26 @@ function flattenVisibleTreeRows(
       });
     }
 
+    const { nodes: children, hiddenCount } = node.kind === "database"
+      ? databaseChildren(node)
+      : { nodes: node.children ?? [], hiddenCount: 0 };
     flattenVisibleTreeRows(
-      node.children ?? [],
+      children,
       expandedPaths,
       createTarget,
+      databaseChildren,
       depth + 1,
       rows
     );
+    if (hiddenCount > 0) {
+      rows.push({
+        type: "more",
+        key: `more:${node.path}`,
+        databasePath: node.path,
+        hiddenCount,
+        depth: depth + 1
+      });
+    }
   }
 
   return rows;

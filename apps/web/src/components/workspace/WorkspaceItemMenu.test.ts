@@ -34,6 +34,15 @@ describe("workspace-item action model", () => {
     ]);
   });
 
+  it("offers the sidebar display only for databases, and only where it is available", () => {
+    const ids = (kind: "database" | "folder", sidebarDisplay: boolean) =>
+      workspaceItemActionModel({ path: "Tasks", name: "Tasks", kind }, { sidebarDisplay })
+        .map((action) => action.id);
+    expect(ids("database", true)).toContain("sidebar-display");
+    expect(ids("database", false)).not.toContain("sidebar-display");
+    expect(ids("folder", true)).not.toContain("sidebar-display");
+  });
+
   it("keeps the folder and database child-creation and conversion matrices", () => {
     expect(actionIds({
       path: "Projects",

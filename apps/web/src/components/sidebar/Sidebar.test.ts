@@ -223,24 +223,23 @@ describe("sidebar active ancestor trail", () => {
     );
   });
 
-  it("uses a CSS sticky scope ending at the active item", () => {
+  it("keeps the active item and its ancestors in one CSS sticky scope to the end of the tree", () => {
     expect(sidebarSource).toContain("const stickyAncestorIndexes = useMemo(");
     expect(sidebarSource).toContain("const paths = selection ? ancestorPaths(selection.nodePath) : []");
     expect(sidebarSource).toContain("paths.some((path) => !expandedPaths.has(path))");
     expect(sidebarSource).toContain("flattenVisibleTreeRows(");
-    expect(sidebarSource).toContain(
-      "visibleTreeRows.slice(stickyScopeStartIndex, activeRowIndex)"
-    );
+    expect(sidebarSource).toContain("visibleTreeRows.slice(stickyScopeStartIndex)\n");
+    expect(sidebarSource).toContain("stickyAncestorIndex ?? stickyActiveIndex");
     expect(sidebarSource).toContain('className="grid"');
     expect(sidebarSource).toContain("gridTemplateRows:");
-    expect(sidebarSource).toContain("const stickyFootprintRows = isActiveAncestor");
+    expect(sidebarSource).toContain("const stickyFootprintRows = stickyIndex === undefined");
     expect(sidebarSource).toContain('className="pointer-events-none sticky self-stretch"');
     expect(sidebarSource).toContain(
       "gridRow: `${gridRow} / span ${stickyFootprintRows}`"
     );
     expect(sidebarSource).toContain('data-sidebar-sticky-ancestor={isActiveAncestor ? "true" : undefined}');
     expect(sidebarSource).toContain("selection?.nodePath === node.path ? \"true\" : undefined");
-    expect(sidebarSource).toContain("zIndex: Math.max(1, 20 - stickyAncestorIndex)");
+    expect(sidebarSource).toContain("zIndex: Math.max(1, 20 - stickyIndex)");
     expect(sidebarSource).toContain("paddingLeft: TREE_ROW_PADDING_PX + depth * TREE_INDENT_PX");
     expect(sidebarSource).toContain("<TreeDepthGuides");
     expect(sidebarSource).toContain(

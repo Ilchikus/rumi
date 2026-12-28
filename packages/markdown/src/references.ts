@@ -27,6 +27,52 @@ export function rewriteMarkdownReferences(
   const next = normalizeReferencePath(nextPath);
   if (previous === null || next === null) return { markdown, referenceCount: 0 };
 
+  let iconCount = 0;
+  const withIcon = rewriteFrontmatterIcon(markdown, previous, next, () => {
+    iconCount += 1;
+  });
+  const body = rewriteReferenceTargets(
+    withIcon,
+    (target, { encodeWhitespace }) =>
+      rewriteReferenceTarget(target, previous, next, sourcePath, encodeWhitespace),
+    (label) => repairedLinkLabel(label, previous, next)
+  );
+  return { markdown: body.markdown, referenceCount: iconCount + body.referenceCount };
+}
+
+/**
+ * Keeps the relative links and assets of Markdown working when it moves from
+ * one document to another. `exists` answers for workspace-root paths.
+ */
+export function rebaseMarkdownReferences(
+  markdown: string,
+  sourcePath: string,
+  targetPath: string,
+  exists: (path: string) => boolean
+): RewrittenReferences {
+  const sourceDirectory = directoryName(sourcePath);
+  const targetDirectory = directoryName(targetPath);
+  if (sourceDirectory === targetDirectory) return { markdown, referenceCount: 0 };
+
+  return rewriteReferenceTargets(markdown, (target, reference) =>
+    rebasedReferenceTarget(target, reference, sourceDirectory, targetDirectory, exists)
+  );
+}
+
+interface ReferenceSyntax {
+  /** The Markdown form cannot hold spaces, so they are URL-encoded. */
+  encodeWhitespace: boolean;
+  /** Images and `![[file]]` embeds never fall back to a workspace-root path. */
+  embed: boolean;
+}
+
+type ReferenceMapper = (target: string, reference: ReferenceSyntax) => string | null;
+
+function rewriteReferenceTargets(
+  markdown: string,
+  mapTarget: ReferenceMapper,
+  mapLabel: (label: string) => string = (label) => label
+): RewrittenReferences {
   let referenceCount = 0;
   const rewriteText = (text: string): string => {
     let rewritten = text.replace(
@@ -34,17 +80,20 @@ export function rewriteMarkdownReferences(
       // so `<image (23).png>` and `image (23).png` are read whole.
       /(!?)\[([^\]\n]*)\]\(((?:<[^>\n]*>)?(?:[^()\n]|\([^()\n]*\))*)\)/gu,
       (match, imagePrefix: string, label: string, destinationBody: string) => {
-        const destination = rewriteDestinationBody(destinationBody, previous, next, sourcePath);
+        const destination = rewriteDestinationBody(destinationBody, Boolean(imagePrefix), mapTarget);
         if (!destination.changed) return match;
         referenceCount += 1;
-        return `${imagePrefix}[${imagePrefix ? label : repairedLinkLabel(label, previous, next)}](${destination.value})`;
+        return `${imagePrefix}[${imagePrefix ? label : mapLabel(label)}](${destination.value})`;
       }
     );
 
     rewritten = rewritten.replace(
       /(!?\[\[)([^\]|#\n]+)(#[^\]\n]*)?(\|[^\]\n]*)?(\]\])/gu,
       (match, opening: string, target: string, fragment: string | undefined, alias: string | undefined, closing: string) => {
-        const mapped = rewriteReferenceTarget(target.trim(), previous, next, sourcePath, false);
+        const mapped = mapTarget(target.trim(), {
+          encodeWhitespace: false,
+          embed: opening.startsWith("!")
+        });
         if (!mapped) return match;
         referenceCount += 1;
         return `${opening}${mapped}${fragment ?? ""}${alias ?? ""}${closing}`;
@@ -54,7 +103,7 @@ export function rewriteMarkdownReferences(
     rewritten = rewritten.replace(
       /(\bhref\s*=\s*["'])([^"']+)(["'])/giu,
       (match, opening: string, target: string, closing: string) => {
-        const mapped = rewriteReferenceTarget(target, previous, next, sourcePath, true);
+        const mapped = mapTarget(target, { encodeWhitespace: true, embed: false });
         if (!mapped) return match;
         referenceCount += 1;
         return `${opening}${mapped}${closing}`;
@@ -66,7 +115,7 @@ export function rewriteMarkdownReferences(
       (match, opening: string, target: string, suffix: string) => {
         const wrapped = target.startsWith("<") && target.endsWith(">");
         const rawTarget = wrapped ? target.slice(1, -1) : target;
-        const mapped = rewriteReferenceTarget(rawTarget, previous, next, sourcePath, true);
+        const mapped = mapTarget(rawTarget, { encodeWhitespace: true, embed: false });
         if (!mapped) return match;
         referenceCount += 1;
         return `${opening}${wrapped ? `<${mapped}>` : mapped}${suffix}`;
@@ -76,14 +125,58 @@ export function rewriteMarkdownReferences(
     return rewritten;
   };
 
-  const withIcon = rewriteFrontmatterIcon(markdown, previous, next, () => {
-    referenceCount += 1;
-  });
+  const rewritten = rewriteOutsideCode(markdown, rewriteText);
+  return { markdown: rewritten, referenceCount };
+}
 
-  return {
-    markdown: rewriteOutsideCode(withIcon, rewriteText),
-    referenceCount
-  };
+function rebasedReferenceTarget(
+  target: string,
+  { encodeWhitespace, embed }: ReferenceSyntax,
+  sourceDirectory: string,
+  targetDirectory: string,
+  exists: (path: string) => boolean
+): string | null {
+  // Workspace-root forms and other sites do not depend on the document.
+  if (!target || /^(?:[#/?]|\.assets\/|[a-z][a-z\d+.-]*:)/iu.test(target)) return null;
+
+  const suffixIndex = firstSuffixIndex(target);
+  const rawPath = suffixIndex === -1 ? target : target.slice(0, suffixIndex);
+  const suffix = suffixIndex === -1 ? "" : target.slice(suffixIndex);
+  let decodedPath = rawPath;
+  try {
+    decodedPath = decodeURIComponent(rawPath);
+  } catch {
+    // A bare `%` is part of the name.
+  }
+
+  const resolves = (path: string) => exists(path) || exists(`${path}.md`);
+  const fromSource = normalizeReferencePath(joinReferencePath(sourceDirectory, decodedPath));
+  let destination: string | null = null;
+  if (fromSource !== null && (embed || /^\.\.?(?:\/|$)/u.test(decodedPath) || resolves(fromSource))) {
+    destination = fromSource;
+  } else {
+    // A workspace-root path keeps working unless the new folder has its own
+    // document by that name.
+    const fromRoot = normalizeReferencePath(decodedPath);
+    const fromTarget = normalizeReferencePath(joinReferencePath(targetDirectory, decodedPath));
+    if (fromRoot && fromTarget && fromTarget !== fromRoot && resolves(fromRoot) && resolves(fromTarget)) {
+      destination = fromRoot;
+    }
+  }
+  if (destination === null) return null;
+
+  const relative = relativeReferencePath(targetDirectory, destination);
+  const path = /^(?:\.|\.\.(?:\/\.\.)*)$/u.test(relative)
+    ? `/${destination}`
+    : rawPath.startsWith("./") && !relative.startsWith("../") ? `./${relative}` : relative;
+  if (path === decodedPath) return null;
+  return `${encodedReferencePath(path, rawPath, encodeWhitespace)}${suffix}`;
+}
+
+function encodedReferencePath(path: string, writtenPath: string, encodeWhitespace: boolean): string {
+  return /%[0-9a-f]{2}/iu.test(writtenPath) || (encodeWhitespace && /\s/u.test(path))
+    ? encodeURI(path).replace(/#/gu, "%23")
+    : path;
 }
 
 // An uploaded item icon is a workspace-root path in the top-level frontmatter
@@ -112,9 +205,8 @@ function rewriteFrontmatterIcon(
 
 function rewriteDestinationBody(
   body: string,
-  previousPath: string,
-  nextPath: string,
-  sourcePath?: string
+  embed: boolean,
+  mapTarget: ReferenceMapper
 ): { changed: boolean; value: string } {
   const leading = body.match(/^\s*/u)?.[0] ?? "";
   const trailing = body.match(/\s*$/u)?.[0] ?? "";
@@ -129,7 +221,7 @@ function rewriteDestinationBody(
   const wrapped = core.startsWith("<") && core.endsWith(">");
   const target = wrapped ? core.slice(1, -1) : core;
   // Angle brackets already allow spaces; bare destinations encode them.
-  const mapped = rewriteReferenceTarget(target, previousPath, nextPath, sourcePath, !wrapped);
+  const mapped = mapTarget(target, { encodeWhitespace: !wrapped, embed });
   if (!mapped) return { changed: false, value: body };
   return {
     changed: true,
@@ -180,10 +272,7 @@ function rewriteReferenceTarget(
     if (movedAbsolute) moved = relativeReferencePath(sourceDirectory, movedAbsolute);
   }
   if (!moved) return null;
-  const outputPath = /%[0-9a-f]{2}/iu.test(encodedPath) || (encodeWhitespace && /\s/u.test(moved))
-    ? encodeURI(moved).replace(/#/gu, "%23")
-    : moved;
-  return `${dotPrefix}${outputPath}${suffix}`;
+  return `${dotPrefix}${encodedReferencePath(moved, encodedPath, encodeWhitespace)}${suffix}`;
 }
 
 function movedReferencePath(target: string, previousPath: string, nextPath: string): string | null {

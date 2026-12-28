@@ -618,20 +618,38 @@ describe("live editor multi-item indentation", () => {
     )
   })
 
+  it("nests an item at most one level below the one above it, without leaving the editor", () => {
+    const doc = schema.nodes.doc!.create(null, [
+      listItem("bullet_item", "First", 0),
+      schema.nodes.paragraph!.create(),
+      listItem("task_item", "Second", 0),
+      schema.nodes.paragraph!.create(null, schema.text("Between lists")),
+      listItem("task_item", "New list", 0)
+    ])
+    const positions = blockPositions(EditorState.create({ doc }))
+    for (const [index, expected] of [[0, 0], [2, 1], [4, 0]] as const) {
+      const { keymapPlugin, view, state } = viewFor(doc, TextSelection.create(doc, positions[index]! + 1))
+      expect(applyKey(keymapPlugin, view, keyboardEvent("Tab"))).toBe(true)
+      expect(applyKey(keymapPlugin, view, keyboardEvent("Tab"))).toBe(true)
+      expect(indents(state())[index]).toBe(expected)
+    }
+  })
+
   it("changes only eligible items in a mixed text selection", () => {
     const bullet = listItem("bullet_item", "Bullet", 0)
     const paragraph = schema.nodes.paragraph!.create(null, schema.text("Paragraph"))
-    const task = listItem("task_item", "Task", 1, true)
-    const doc = schema.nodes.doc!.create(null, [bullet, paragraph, task])
+    const task = listItem("task_item", "Task", 0, true)
+    const parent = listItem("bullet_item", "Parent", 0)
+    const doc = schema.nodes.doc!.create(null, [parent, bullet, paragraph, parent, task])
     const positions = blockPositions(EditorState.create({ doc }))
     const { keymapPlugin, view, state } = viewFor(
       doc,
-      TextSelection.create(doc, positions[0]! + 1, positions[2]! + 2)
+      TextSelection.create(doc, positions[1]! + 1, positions[4]! + 2)
     )
 
     expect(applyKey(keymapPlugin, view, keyboardEvent("Tab"))).toBe(true)
-    expect(indents(state())).toEqual([1, null, 2])
-    expect(state().doc.child(1)).toBe(paragraph)
+    expect(indents(state())).toEqual([0, 1, null, 0, 1])
+    expect(state().doc.child(2)).toBe(paragraph)
   })
 
   it("leaves code and tables untouched when a mixed range also contains list items", () => {
@@ -640,11 +658,12 @@ describe("live editor multi-item indentation", () => {
       schema.text("Code")
     )
     const codeList = listItem("bullet_item", "List after code", 0)
-    const codeDoc = schema.nodes.doc!.create(null, [code, codeList])
+    const codeListParent = listItem("bullet_item", "Parent", 0)
+    const codeDoc = schema.nodes.doc!.create(null, [code, codeListParent, codeList])
     const codePositions = blockPositions(EditorState.create({ doc: codeDoc }))
     const codeSetup = viewFor(
       codeDoc,
-      TextSelection.create(codeDoc, 2, codePositions[1]! + 2)
+      TextSelection.create(codeDoc, 2, codePositions[2]! + 2)
     )
 
     expect(applyKey(
@@ -653,7 +672,7 @@ describe("live editor multi-item indentation", () => {
       keyboardEvent("Tab")
     )).toBe(true)
     expect(codeSetup.state().doc.child(0).textContent).toBe("Code")
-    expect(indents(codeSetup.state())).toEqual([null, 1])
+    expect(indents(codeSetup.state())).toEqual([null, 0, 1])
 
     const firstCell = schema.nodes.table_cell!.create(null, schema.text("First"))
     const secondCell = schema.nodes.table_cell!.create(null, schema.text("Second"))
@@ -696,7 +715,8 @@ describe("live editor multi-item indentation", () => {
       indentSetup.keymapPlugin,
       indentSetup.view,
       keyboardEvent("Tab")
-    )).toBe(false)
+    )).toBe(true)
+    expect(indents(indentSetup.state())).toEqual([4, 4])
 
     const outdentDoc = schema.nodes.doc!.create(null, [
       listItem("bullet_item", "At floor", 0),
@@ -721,7 +741,9 @@ describe("live editor multi-item indentation", () => {
   })
 
   it("records the complete multi-item change as one undo and redo event", () => {
+    const parent = listItem("bullet_item", "Parent", 0)
     const nodes = [
+      parent,
       listItem("bullet_item", "Bullet", 0),
       listItem("numbered_item", "Numbered", 1),
       listItem("task_item", "Task", 2, true)
@@ -729,36 +751,37 @@ describe("live editor multi-item indentation", () => {
     const doc = schema.nodes.doc!.create(null, nodes)
     const { keymapPlugin, view, state } = viewFor(
       doc,
-      TextSelection.create(doc, 1, doc.content.size - 1),
+      TextSelection.create(doc, parent.nodeSize + 1, doc.content.size - 1),
       true
     )
 
     expect(applyKey(keymapPlugin, view, keyboardEvent("Tab"))).toBe(true)
-    expect(indents(state())).toEqual([1, 2, 3])
+    expect(indents(state())).toEqual([0, 1, 2, 3])
 
     expect(applyKey(
       keymapPlugin,
       view,
       keyboardEvent("z", { ctrlKey: true })
     )).toBe(true)
-    expect(indents(state())).toEqual([0, 1, 2])
+    expect(indents(state())).toEqual([0, 0, 1, 2])
 
     expect(applyKey(
       keymapPlugin,
       view,
       keyboardEvent("z", { ctrlKey: true, shiftKey: true })
     )).toBe(true)
-    expect(indents(state())).toEqual([1, 2, 3])
+    expect(indents(state())).toEqual([0, 1, 2, 3])
   })
 
   it("retains single-list, code, and table Tab priorities", () => {
-    const singleDoc = schema.nodes.doc!.create(
-      null,
+    const singleParent = listItem("bullet_item", "Parent", 0)
+    const singleDoc = schema.nodes.doc!.create(null, [
+      singleParent,
       listItem("bullet_item", "Single", 0)
-    )
-    const single = viewFor(singleDoc, TextSelection.create(singleDoc, 2))
+    ])
+    const single = viewFor(singleDoc, TextSelection.create(singleDoc, singleParent.nodeSize + 2))
     expect(applyKey(single.keymapPlugin, single.view, keyboardEvent("Tab"))).toBe(true)
-    expect(indents(single.state())).toEqual([1])
+    expect(indents(single.state())).toEqual([0, 1])
 
     const code = schema.nodes.code_block!.create(
       { language: "text" },

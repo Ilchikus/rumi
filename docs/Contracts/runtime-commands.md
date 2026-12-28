@@ -3,7 +3,7 @@ status: draft
 area: runtime
 owner: runtime
 created: 2026-06-22
-updated: 2026-08-22
+updated: 2026-12-28
 ---
 # Runtime Commands
 
@@ -22,6 +22,7 @@ saveAssetStream
 listAssets
 openPage
 savePage
+appendToPage
 updateImagePresentation
 createPage
 createFolder
@@ -53,6 +54,12 @@ restoreRevision
 reconcileWorkspace
 rebuildIndex
 ```
+
+`appendToPage` adds Markdown to the end of a page, folder, or database page. It keeps the existing
+content byte for byte, needs no base version, records a revision, and publishes `page.changed`.
+`appendToPage` and `createDatabaseRecord` accept the document the Markdown moves from and rebase its
+relative links and images, following
+[Decision 031](../Decisions/031-moving-blocks-between-files.md).
 
 `queryDatabase` may resolve one saved database view by its stable view ID. Saved filters and sorts
 are runtime behavior; clients do not evaluate or flatten grouped filters. Optional transient query

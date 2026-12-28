@@ -1,9 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type {
+  AppendToPageRequest,
+  AppendToPageResult,
   AssetListItem,
   AssetListResult,
   CheckpointRequest,
@@ -70,8 +73,13 @@ import {
   isReservedPropertyName,
   type SetWorkspaceItemIconRequest
 } from "@rumi/contracts";
-import { DATABASE_PROPERTY_OPTION_COLORS } from "@rumi/contracts";
-import { parseMarkdownFile, serializeMarkdownFile } from "@rumi/markdown";
+import {
+  DATABASE_PROPERTY_OPTION_COLORS,
+  databasePropertyDefinition,
+  isFileTimeProperty,
+  reservedPropertyNameMessage
+} from "@rumi/contracts";
+import { parseMarkdownFile, rebaseMarkdownReferences, serializeMarkdownFile } from "@rumi/markdown";
 import {
   classifyFilePath,
   cleanWorkspaceName,
@@ -92,6 +100,7 @@ import {
   normalizeDatabaseFilters,
   queryDatabaseRecords
 } from "./database";
+import { fileTimes } from "./file-times";
 import { RevisionStore } from "./revisions";
 import { WorkspacePresentationStore } from "./presentation";
 import {
@@ -492,7 +501,11 @@ export class WorkspaceRuntime {
   async openPage(inputPath: string): Promise<PageDocument> {
     const target = await this.resolvePageTarget(inputPath);
     const absolutePath = this.resolveAbsolutePath(target.path);
-    const content = await fs.readFile(absolutePath, "utf8");
+    const [content, stat, firstRevisions] = await Promise.all([
+      fs.readFile(absolutePath, "utf8"),
+      fs.stat(absolutePath),
+      this.revisions.firstRevisionTimes([target.path])
+    ]);
     const parsed = parseMarkdownFile(content);
     const database = target.kind === "page" ? await this.databaseContextForPage(target.path) : null;
     const pagePresentation = this.presentation.page(target.path);
@@ -505,6 +518,7 @@ export class WorkspaceRuntime {
       contentHash: hashText(content),
       frontmatterHash: hashJson(parsed.frontmatter),
       version: hashText(content),
+      ...fileTimes(stat, firstRevisions.get(target.path)),
       ...pagePresentation,
       ...(database ? { database } : {})
     };
@@ -571,6 +585,7 @@ export class WorkspaceRuntime {
     const nextContent = serializeMarkdownFile(request.frontmatter, request.markdownBody);
     await fs.mkdir(path.dirname(absolutePath), { recursive: true });
     await fs.writeFile(absolutePath, nextContent, "utf8");
+    const { changedAt } = fileTimes(await fs.stat(absolutePath));
     await this.workspaceIndex.indexPath(relPath);
 
     const nextHash = hashText(nextContent);
@@ -602,9 +617,56 @@ export class WorkspaceRuntime {
       path: relPath,
       version: nextHash,
       contentHash: nextHash,
+      changedAt,
       changedIndexes: ["workspace-content"],
       events: [event]
     };
+  }
+
+  async appendToPage(request: AppendToPageRequest): Promise<AppendToPageResult> {
+    const added = request.markdownBody.replace(/\r\n/gu, "\n").replace(/^\n+|\s+$/gu, "");
+    if (!added) throw new Error("There is nothing to add");
+
+    const { path: relPath } = await this.resolvePageTarget(request.path);
+    const sourcePath = request.sourcePath
+      ? (await this.resolvePageTarget(request.sourcePath)).path
+      : null;
+    if (sourcePath === relPath) throw new Error("The content is already on this page");
+    const markdown = sourcePath ? this.rebaseReferences(added, sourcePath, relPath) : added;
+    const absolutePath = this.resolveAbsolutePath(relPath);
+
+    let currentContent = await fs.readFile(absolutePath, "utf8");
+    for (;;) {
+      await this.revisions.captureBaseline(relPath, currentContent, "editor");
+      // Capturing takes time in which the page can be saved from elsewhere.
+      const latestContent = await fs.readFile(absolutePath, "utf8");
+      if (latestContent === currentContent) break;
+      currentContent = latestContent;
+    }
+
+    const nextContent = appendMarkdown(currentContent, markdown);
+    await fs.writeFile(absolutePath, nextContent, "utf8");
+    await this.workspaceIndex.indexPath(relPath);
+    const version = hashText(nextContent);
+    this.workspaceWatcher?.recordInternalPageWrite(relPath, version);
+    this.revisions.noteActivity(relPath, nextContent, "editor");
+
+    const event: RumiEvent = {
+      name: "page.changed",
+      path: relPath,
+      version,
+      contentHash: version,
+      changedBy: "page.append",
+      affects: ["body"]
+    };
+    this.events.publish(event);
+    return { status: "ok", path: relPath, version, events: [event] };
+  }
+
+  private rebaseReferences(markdown: string, sourcePath: string, targetPath: string): string {
+    return rebaseMarkdownReferences(markdown, sourcePath, targetPath, (candidate) =>
+      existsSync(this.resolveAbsolutePath(candidate))
+    ).markdown;
   }
 
   async createPage(request: CreatePageRequest): Promise<WorkspaceMutationResult> {
@@ -914,8 +976,17 @@ export class WorkspaceRuntime {
     validateDatabaseFilterMode(request.filterMode);
     validateDatabaseQueryFilters(request.filters ?? []);
     validateDatabaseSorts(request.sorts ?? [], config.schema.properties, true);
-    const records = await this.workspaceIndex.databaseRecords(config.databasePath);
-    return queryDatabaseRecords(config, records, request);
+    const indexed = await this.workspaceIndex.databaseRecords(config.databasePath);
+    const firstRevisions = await this.revisions.firstRevisionTimes(indexed.map((record) => record.path));
+    const records = await Promise.all(indexed.map(async (record) => {
+      const stat = await fs.stat(this.resolveAbsolutePath(record.path)).catch((error: unknown) => {
+        // Deleted outside the app a moment ago; the index follows.
+        if (isNodeError(error) && error.code === "ENOENT") return null;
+        throw error;
+      });
+      return stat ? [{ ...record, ...fileTimes(stat, firstRevisions.get(record.path)) }] : [];
+    }));
+    return queryDatabaseRecords(config, records.flat(), request);
   }
 
   async createDatabaseRecord(
@@ -933,9 +1004,16 @@ export class WorkspaceRuntime {
       this.resolveAbsolutePath.bind(this)
     );
     const absolutePath = this.resolveAbsolutePath(recordPath);
+    const frontmatter = request.frontmatter ?? {};
+    const sourcePath = request.sourcePath
+      ? (await this.resolvePageTarget(request.sourcePath)).path
+      : null;
+    const markdownBody = sourcePath
+      ? this.rebaseReferences(request.markdownBody ?? "", sourcePath, recordPath)
+      : request.markdownBody ?? "";
     const recordContent = serializeMarkdownFile(
-      request.frontmatter ?? {},
-      request.markdownBody ?? ""
+      frontmatter,
+      Object.keys(frontmatter).length === 0 ? withoutFrontmatterOpening(markdownBody) : markdownBody
     );
 
     await fs.writeFile(
@@ -975,6 +1053,9 @@ export class WorkspaceRuntime {
   ): Promise<SavePageResult> {
     const config = await loadDatabaseConfig(this.rootPath, request.databasePath);
     const recordPath = ensureDatabaseRecordPath(config.databasePath, request.recordPath);
+    if (isFileTimeProperty(request.property)) {
+      throw new DatabaseRequestError(`File times cannot be edited: ${request.property}`);
+    }
     const page = await this.openPage(recordPath);
     const frontmatter = { ...page.frontmatter };
 
@@ -1049,7 +1130,7 @@ export class WorkspaceRuntime {
     const property = request.property.trim();
 
     if (!property) throw new DatabaseRequestError("Database property name cannot be empty");
-    if (isReservedPropertyName(property)) throw reservedIconPropertyError();
+    if (isReservedPropertyName(property)) throw new DatabaseRequestError(reservedPropertyNameMessage(property));
     if (
       config.schema.properties[property] ||
       config.schema.unsupportedProperties.includes(property)
@@ -1136,7 +1217,6 @@ export class WorkspaceRuntime {
       throw new DatabaseRequestError(`Database view already exists: ${name}`);
     }
 
-    const availableProperties = new Set(Object.keys(config.schema.properties));
     if (
       !Array.isArray(request.columns)
       || request.columns.some((property) => typeof property !== "string")
@@ -1144,7 +1224,9 @@ export class WorkspaceRuntime {
       throw new DatabaseRequestError("Database view columns must be a property list");
     }
     const columns = [...new Set(request.columns)];
-    const unknownColumn = columns.find((property) => !availableProperties.has(property));
+    const unknownColumn = columns.find((property) => (
+      !isFileTimeProperty(property) && !Object.hasOwn(config.schema.properties, property)
+    ));
     if (unknownColumn) {
       throw new DatabaseRequestError(`Database property does not exist: ${unknownColumn}`);
     }
@@ -1504,7 +1586,7 @@ export class WorkspaceRuntime {
     }
 
     if (isReservedPropertyName(newName) && property !== newName) {
-      throw reservedIconPropertyError();
+      throw new DatabaseRequestError(reservedPropertyNameMessage(newName));
     }
 
     const allPropertyNames = new Set([
@@ -2340,12 +2422,6 @@ function compareDirectoryEntries(a: import("node:fs").Dirent, b: import("node:fs
   return a.name.localeCompare(b.name);
 }
 
-function reservedIconPropertyError(): DatabaseRequestError {
-  return new DatabaseRequestError(
-    `“${WORKSPACE_ICON_KEY}” is reserved for the item icon and cannot be a database property`
-  );
-}
-
 async function fileExists(filePath: string): Promise<boolean> {
   return fs
     .stat(filePath)
@@ -2565,9 +2641,7 @@ function validateDatabaseFilters(
     if (typeof filter.property !== "string" || typeof filter.operator !== "string") {
       throw new DatabaseRequestError("Database filter rule is invalid");
     }
-    const definition = filter.property === "title"
-      ? { type: "text" as const }
-      : properties[filter.property];
+    const definition = databasePropertyDefinition(filter.property, properties);
     if (!definition) {
       throw new DatabaseRequestError(`Database property does not exist: ${filter.property}`);
     }
@@ -2715,8 +2789,7 @@ function validateDatabaseSorts(
     }
     if (
       !allowUnknownProperties
-      && sort.property !== "title"
-      && !properties[sort.property]
+      && !databasePropertyDefinition(sort.property, properties)
     ) {
       throw new DatabaseRequestError(`Database property does not exist: ${sort.property}`);
     }
@@ -2872,4 +2945,18 @@ function saveSource(reason: SavePageRequest["reason"]): "editor" | "api" | "cli"
   }
 
   return reason === "cli" ? "cli" : reason === "api" ? "api" : "runtime";
+}
+
+/** Adds Markdown below the existing body; every existing byte before it stays. */
+function appendMarkdown(content: string, markdown: string): string {
+  const eol = content.includes("\r\n") ? "\r\n" : "\n";
+  const added = `${markdown.replace(/\n/gu, eol)}${content === "" || content.endsWith("\n") ? eol : ""}`;
+  if (content.trim() === "") return withoutFrontmatterOpening(added);
+  if (parseMarkdownFile(content).body.trim() === "") return `${content.trimEnd()}${eol}${added}`;
+  return `${content.replace(/(?:\r?\n)+$/u, "")}${eol}${eol}${added}`;
+}
+
+// A page that starts with a divider would read as frontmatter.
+function withoutFrontmatterOpening(markdown: string): string {
+  return /^---\r?\n/u.test(markdown) ? `\n${markdown}` : markdown;
 }

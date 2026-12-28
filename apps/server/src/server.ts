@@ -12,6 +12,7 @@ import type {
   SetWorkspaceItemIconRequest,
   AppInfoResult,
   AppUpdateResult,
+  AppendToPageRequest,
   AssetListResult,
   AuthLoginRequest,
   AuthSessionResult,
@@ -537,6 +538,18 @@ export async function createRumiServer(options: CreateRumiServerOptions): Promis
 
     request.log.info({ path: result.path, version: result.version }, "page.save.ok");
     return result;
+  });
+
+  server.post<{ Body: AppendToPageRequest }>("/api/page/append", async (request, reply) => {
+    const { path: targetPath, markdownBody, sourcePath } = request.body;
+    if (typeof targetPath !== "string" || typeof markdownBody !== "string" || !markdownBody.trim()) {
+      return reply.status(400).send({
+        error: { code: "invalid_append", message: "A page path and content are required" }
+      });
+    }
+
+    request.log.info({ path: targetPath, sourcePath }, "page.append");
+    return runtime.appendToPage(request.body);
   });
 
   server.put<{ Body: UpdateImagePresentationRequest }>(

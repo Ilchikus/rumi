@@ -23,6 +23,7 @@ import type {
   EditorToolbarMode,
   DatabasePropertyOptionColor,
   DatabasePropertyType,
+  FileTimeProperty,
   ImageAlignment,
   ImagePresentation,
   PageDocument,
@@ -40,11 +41,22 @@ import type {
   RumiBlockEditorHandle,
   RumiDocumentLink
 } from "./components/editor/RumiBlockEditor";
+import { readPageFileTimes, writePageFileTimes } from "./lib/fileTimes";
+import type { BlocksMoved } from "./components/editor/migrated/platform";
 import {
   bumpDatabaseRefreshRevision,
-  databaseRefreshRevisionFor
+  databaseRefreshRevisionFor,
+  mergeDatabaseRefreshRevisions
 } from "./components/database/databaseRefresh";
 import type { DatabaseRefreshRevisions } from "./components/database/databaseRefresh";
+import {
+  readSidebarDatabaseDisplays,
+  replaceSidebarDatabasePath,
+  withSidebarDatabaseDisplay,
+  writeSidebarDatabaseDisplays,
+  type SidebarDatabaseDisplay,
+  type SidebarDatabaseDisplays
+} from "./components/sidebar/sidebarDatabaseDisplay";
 import { mergeRefreshedDatabaseContext } from "./components/database/databasePageContext";
 import { PageProperties } from "./components/editor/PageProperties";
 import { EditablePageTitle } from "./components/editor/EditablePageTitle";
@@ -1296,6 +1308,54 @@ export function App(): ReactElement {
     [setMessage, tree]
   );
 
+  // Stored for each workspace in this browser. Read again before each change, as
+  // another tab may have written in the meantime.
+  const [sidebarDatabaseDisplays, setSidebarDatabaseDisplays] = useState<SidebarDatabaseDisplays>(
+    () => readSidebarDatabaseDisplays(window.localStorage, workspaceRootPath)
+  );
+  const sidebarDatabaseDisplaysRef = useRef(sidebarDatabaseDisplays);
+  sidebarDatabaseDisplaysRef.current = sidebarDatabaseDisplays;
+  const sidebarDatabaseDisplaysRootRef = useRef(workspaceRootPath);
+  useEffect(() => {
+    if (sidebarDatabaseDisplaysRootRef.current === workspaceRootPath) return;
+    sidebarDatabaseDisplaysRootRef.current = workspaceRootPath;
+    setSidebarDatabaseDisplays(readSidebarDatabaseDisplays(window.localStorage, workspaceRootPath));
+  }, [workspaceRootPath]);
+  const updateSidebarDatabaseDisplays = useCallback((
+    update: (displays: SidebarDatabaseDisplays) => SidebarDatabaseDisplays
+  ) => {
+    const next = update(readSidebarDatabaseDisplays(window.localStorage, workspaceRootPath));
+    writeSidebarDatabaseDisplays(window.localStorage, workspaceRootPath, next);
+    setSidebarDatabaseDisplays(next);
+  }, [workspaceRootPath]);
+  const changeSidebarDatabaseDisplay = useCallback((
+    databasePath: string,
+    display: SidebarDatabaseDisplay
+  ) => {
+    updateSidebarDatabaseDisplays((displays) =>
+      withSidebarDatabaseDisplay(displays, databasePath, display)
+    );
+  }, [updateSidebarDatabaseDisplays]);
+  // Saving a page does not report a database change, but its properties are
+  // labels, sorts, and filters of the sidebar.
+  const [recordRefreshRevisions, setRecordRefreshRevisions] = useState<DatabaseRefreshRevisions>({});
+  const sidebarRefreshRevisions = useMemo(
+    () => mergeDatabaseRefreshRevisions(databaseRefreshRevisions, recordRefreshRevisions),
+    [databaseRefreshRevisions, recordRefreshRevisions]
+  );
+
+  const [pageFileTimes, setPageFileTimes] = useState<FileTimeProperty[]>([]);
+  useEffect(() => {
+    setPageFileTimes(readPageFileTimes(window.localStorage, workspaceRootPath));
+  }, [workspaceRootPath]);
+  const setPageFileTimeVisible = useCallback((property: FileTimeProperty, visible: boolean) => {
+    const current = readPageFileTimes(window.localStorage, workspaceRootPath);
+    writePageFileTimes(window.localStorage, workspaceRootPath, visible
+      ? [...current, property]
+      : current.filter((candidate) => candidate !== property));
+    setPageFileTimes(readPageFileTimes(window.localStorage, workspaceRootPath));
+  }, [workspaceRootPath]);
+
   const changePinnedNode = useCallback((node: WorkspaceNode, pinned: boolean) => {
     if (!workspaceRootPath || !isPinnableWorkspaceNode(node)) return;
 
@@ -1312,7 +1372,10 @@ export function App(): ReactElement {
     const nextPaths = replacePinnedItemPath(currentPaths, previousPath, nextPath);
     writePinnedItemPaths(window.localStorage, workspaceRootPath, nextPaths);
     setPinnedItemsState({ workspaceRootPath, paths: nextPaths });
-  }, [workspaceRootPath]);
+    updateSidebarDatabaseDisplays((displays) =>
+      replaceSidebarDatabasePath(displays, previousPath, nextPath)
+    );
+  }, [updateSidebarDatabaseDisplays, workspaceRootPath]);
 
   const [iconPickerNode, setIconPickerNode] = useState<WorkspaceNode | null>(null);
   const openIconPicker = useCallback((node: WorkspaceNode) => setIconPickerNode(node), []);
@@ -1754,6 +1817,21 @@ export function App(): ReactElement {
     pendingHeadingFragmentRef.current = { nodePath: linkedNode.path, fragment };
     void openNode(linkedNode);
   }, [openNode, tree]);
+
+  // The toast outlives this render, and a new item appears in the next tree.
+  const openDocumentLinkRef = useRef(openDocumentLink);
+  openDocumentLinkRef.current = openDocumentLink;
+  const showBlocksMoved = useCallback(({ path, title, created, keptOriginals }: BlocksMoved) => {
+    toast.success(created ? `Moved to a new item in “${title}”` : `Moved to “${title}”`, {
+      ...(keptOriginals
+        ? { description: "Some blocks changed during the move, so they were also kept on the original page." }
+        : {}),
+      action: {
+        label: "Open",
+        onClick: () => openDocumentLinkRef.current(`/${path.split("/").map(encodeURIComponent).join("/")}`)
+      }
+    });
+  }, []);
 
   const uploadEditorAsset = useCallback(async (file: File): Promise<string> => {
     const result = await api.uploadAsset(file.name, file);
@@ -2866,7 +2944,8 @@ export function App(): ReactElement {
           frontmatter: saveFrontmatter,
           markdownBody: saveBody,
           version: result.version,
-          contentHash: result.contentHash
+          contentHash: result.contentHash,
+          changedAt: result.changedAt
         };
 
         cacheResolvedPage(savedPage);
@@ -2886,7 +2965,8 @@ export function App(): ReactElement {
             const dirtyPage = {
               ...currentPage,
               version: result.version,
-              contentHash: result.contentHash
+              contentHash: result.contentHash,
+              changedAt: result.changedAt
             };
             pageRef.current = dirtyPage;
             setPage(dirtyPage);
@@ -3550,6 +3630,10 @@ export function App(): ReactElement {
   useEffect(() => {
     return api.subscribeEvents((event) => {
       if (event.name === "page.changed") {
+        const databasePath = event.path ? parentPathForPage(event.path) : "";
+        if (sidebarDatabaseDisplaysRef.current[databasePath]) {
+          setRecordRefreshRevisions((current) => bumpDatabaseRefreshRevision(current, databasePath));
+        }
         void handlePageChangedEvent(event);
       }
 
@@ -3661,6 +3745,10 @@ export function App(): ReactElement {
             onOpenTrash={openTrash}
             settingsShortcut={shortcutLabel.settings}
             trashShortcut={shortcutLabel.trash}
+            api={api}
+            databaseDisplays={sidebarDatabaseDisplays}
+            databaseRefreshRevisions={sidebarRefreshRevisions}
+            onDatabaseDisplayChange={changeSidebarDatabaseDisplay}
           />
           {!isNarrow && (
             <button
@@ -3904,6 +3992,9 @@ export function App(): ReactElement {
                     frontmatter={page.frontmatter}
                     database={page.database}
                     onChange={updatePageFrontmatter}
+                    fileTimes={page}
+                    shownFileTimes={pageFileTimes}
+                    onSetFileTimeVisibility={setPageFileTimeVisible}
                     onCreateDatabaseProperty={createOpenPageDatabaseProperty}
                     onCreateDatabaseOption={createOpenPageDatabaseOption}
                     onChangeDatabaseOptionColor={(property, option, color) =>
@@ -3945,6 +4036,7 @@ export function App(): ReactElement {
                     onOpenDocument={openDocumentLink}
                     onUploadAsset={uploadEditorAsset}
                     onMessage={setMessage}
+                    onBlocksMoved={showBlocksMoved}
                     highlightMisspellings={highlightMisspellings}
                     inlineReplacements={inlineReplacements}
                     emojiSuggestions={emojiSuggestions}

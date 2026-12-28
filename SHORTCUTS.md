@@ -9,6 +9,7 @@ Rumi currently supports macOS and Linux.
 | Create a page, folder, or database | `Control+N` | `Alt+N` |
 | Show or hide the sidebar | `Command+S` | `Ctrl+S` |
 | Open or close search | `Command+K` | `Ctrl+K` |
+| Find and replace in the open page | `Command+Shift+F` | `Ctrl+Shift+F` |
 | Close the current menu or dialog | `Escape` | `Escape` |
 
 ## Create Menu
@@ -28,6 +29,16 @@ Press the Create shortcut or click the **+** button in the sidebar. Page is sele
 
 When you create immediately, Rumi opens the new item with its default title selected. Start typing to
 replace the title.
+
+## Find and Replace
+
+| Action | Shortcut |
+| --- | --- |
+| Next match | `Enter` in the search field |
+| Previous match | `Shift+Enter` in the search field |
+| Replace the current match | `Enter` in the replacement field |
+| Replace all matches | `Command+Option+Enter` / `Ctrl+Alt+Enter` in the replacement field |
+| Close | `Escape` |
 
 ## Writing and Formatting
 
@@ -55,6 +66,7 @@ replace the title.
 | Change to Heading 3 | `Command+Option+3` | `Ctrl+Alt+3` |
 | Change to blockquote | `Command+Shift+.` | `Ctrl+Shift+.` |
 | Duplicate the current or selected blocks | `Command+D` | `Ctrl+D` |
+| Move the current or selected blocks to another page or database | `Command+Shift+M` | `Ctrl+Shift+M` |
 | Select more blocks | `Command+A` | `Ctrl+A` |
 | Move blocks up | `Ctrl+Shift+Arrow Up` | `Ctrl+Shift+Arrow Up` |
 | Move blocks down | `Ctrl+Shift+Arrow Down` | `Ctrl+Shift+Arrow Down` |

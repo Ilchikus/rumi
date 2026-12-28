@@ -1,0 +1,14 @@
+[Unit]
+Description=Rumi public website
+After=network-online.target
+
+[Service]
+User=rumi
+Group=rumi
+ExecStart=/usr/bin/python3 -m http.server 4174 --bind 127.0.0.1 --directory /srv/rumi/site
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

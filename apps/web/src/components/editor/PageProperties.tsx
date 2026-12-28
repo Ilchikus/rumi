@@ -3,10 +3,18 @@ import type {
   DatabasePropertyOption,
   DatabasePropertyOptionColor,
   DatabasePropertyType,
+  FileTimeProperty,
+  FileTimes,
   FrontmatterRecord,
   PageDatabaseContext
 } from "@rumi/contracts";
-import { WORKSPACE_ICON_KEY, isReservedPropertyName } from "@rumi/contracts";
+import {
+  FILE_TIME_PROPERTIES,
+  WORKSPACE_ICON_KEY,
+  fileTimeValue,
+  isReservedPropertyName,
+  reservedPropertyNameMessage
+} from "@rumi/contracts";
 import { ArrowsClockwise } from "@phosphor-icons/react/dist/csr/ArrowsClockwise";
 import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretUp } from "@phosphor-icons/react/dist/csr/CaretUp";
@@ -20,6 +28,7 @@ import { Square } from "@phosphor-icons/react/dist/csr/Square";
 import { Trash } from "@phosphor-icons/react/dist/csr/Trash";
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
+import { formatFileTime, propertyLabel } from "../../lib/fileTimes";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import {
@@ -71,7 +80,13 @@ export interface PagePropertiesProps {
     property: string,
     visible: boolean
   ) => Promise<boolean>;
+  fileTimes?: Partial<FileTimes>;
+  /** The file times this browser shows on every page. */
+  shownFileTimes?: readonly FileTimeProperty[];
+  onSetFileTimeVisibility?: (property: FileTimeProperty, visible: boolean) => void;
 }
+
+const NO_FILE_TIMES: readonly FileTimeProperty[] = [];
 
 const PROPERTY_KIND_OPTIONS: ReadonlyArray<{ value: PagePropertyKind; label: string }> = [
   { value: "text", label: "Text" },
@@ -214,7 +229,10 @@ export function PageProperties({
   onRenameDatabaseProperty,
   onChangeDatabasePropertyType,
   onDeleteDatabaseProperty,
-  onSetDatabasePropertyVisibility
+  onSetDatabasePropertyVisibility,
+  fileTimes = {},
+  shownFileTimes = NO_FILE_TIMES,
+  onSetFileTimeVisibility
 }: PagePropertiesProps): ReactElement | null {
   const schemaPropertyNames = database ? Object.keys(database.schema.properties) : [];
   const hiddenSchemaProperties = new Set(database?.schema.recordPage.hiddenProperties ?? []);
@@ -229,11 +247,13 @@ export function PageProperties({
     )
   ];
   const properties = propertyNames.map((name) => [name, frontmatter[name]] as const);
+  const visibleFileTimes = shownFileTimes.filter((property) => fileTimeValue(fileTimes, property));
+  const propertyCount = properties.length + visibleFileTimes.length;
   const editable = Boolean(onChange);
   const [propertiesExpanded, setPropertiesExpanded] = useState(true);
   const canCreateProperty = editable && (!database || Boolean(onCreateDatabaseProperty));
 
-  if (!editable && properties.length === 0) {
+  if (!editable && propertyCount === 0) {
     return null;
   }
 
@@ -266,9 +286,9 @@ export function PageProperties({
 
   return (
     <section className="group/properties relative" aria-label="Page properties">
-      {(properties.length > 0 || database) && (
+      {(propertyCount > 0 || database) && (
         <div className="mb-1 flex min-h-7 items-center gap-1">
-          {properties.length > 0 && (
+          {propertyCount > 0 && (
             <button
               type="button"
               aria-expanded={propertiesExpanded}
@@ -296,7 +316,7 @@ export function PageProperties({
         </div>
       )}
 
-      {propertiesExpanded && properties.length > 0 && (
+      {propertiesExpanded && propertyCount > 0 && (
         <dl className="space-y-1">
           {properties.map(([name, value]) => (
             <PropertyRow
@@ -352,6 +372,16 @@ export function PageProperties({
               }
             />
           ))}
+          {visibleFileTimes.map((property) => (
+            <FileTimeRow
+              key={property}
+              property={property}
+              value={fileTimeValue(fileTimes, property)!}
+              onHide={onSetFileTimeVisibility
+                ? () => onSetFileTimeVisibility(property, false)
+                : undefined}
+            />
+          ))}
         </dl>
       )}
 
@@ -363,6 +393,10 @@ export function PageProperties({
           ]}
           types={database ? DATABASE_PROPERTY_KIND_OPTIONS : PROPERTY_KIND_OPTIONS}
           disabled={disabled}
+          fileTimes={FILE_TIME_PROPERTIES.filter((property) => !shownFileTimes.includes(property))}
+          {...(onSetFileTimeVisibility
+            ? { onShowFileTime: (property: FileTimeProperty) => onSetFileTimeVisibility(property, true) }
+            : {})}
           onCreate={async (name, kind) => {
             if (database) {
               return await onCreateDatabaseProperty?.(
@@ -380,7 +414,7 @@ export function PageProperties({
               variant="ghost"
               className={cn(
                 "pointer-events-none h-7 px-0 text-muted-foreground opacity-0 transition-[opacity,color] hover:bg-transparent hover:text-foreground group-hover/properties:pointer-events-auto group-hover/properties:opacity-100 group-focus-within/properties:pointer-events-auto group-focus-within/properties:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 data-[state=open]:pointer-events-auto data-[state=open]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
-                properties.length > 0 && "mt-1"
+                propertyCount > 0 && "mt-1"
               )}
             >
               <Plus size={13} aria-hidden="true" />
@@ -390,6 +424,42 @@ export function PageProperties({
         />
       )}
     </section>
+  );
+}
+
+function FileTimeRow({
+  property,
+  value,
+  onHide
+}: {
+  property: FileTimeProperty;
+  value: string;
+  onHide: (() => void) | undefined;
+}): ReactElement {
+  const label = propertyLabel(property);
+  return (
+    <div
+      className="group/file-time grid min-h-9 grid-cols-[minmax(7rem,10rem)_minmax(0,1fr)] items-start gap-3 rounded-md px-2 py-1 text-sm hover:bg-muted/70 focus-within:bg-muted/70"
+      data-page-file-time={property}
+    >
+      <dt className="min-w-0">
+        <span className="block h-7 truncate rounded px-1 py-1 text-xs text-muted-foreground">{label}</span>
+      </dt>
+      <dd className="flex min-w-0 items-center">
+        <time className="min-h-7 flex-1 px-2 py-1" dateTime={value}>{formatFileTime(value)}</time>
+        {onHide && (
+          <button
+            type="button"
+            className="grid h-7 w-7 place-items-center rounded text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/file-time:opacity-100 [@media(hover:none)]:opacity-100"
+            aria-label={`Hide ${label} on all pages`}
+            title="Hide on all pages"
+            onClick={onHide}
+          >
+            <EyeSlash size={14} aria-hidden="true" />
+          </button>
+        )}
+      </dd>
+    </div>
   );
 }
 
@@ -731,7 +801,7 @@ function PropertyNameInput({
 
     if (nextName !== name && isReservedPropertyName(nextName)) {
       setDraft(name);
-      setError("“icon” is reserved for the item icon.");
+      setError(reservedPropertyNameMessage(nextName));
       return;
     }
 

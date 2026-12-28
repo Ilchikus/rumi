@@ -40,12 +40,17 @@ import type {
   QueryDatabaseResult,
   WorkspaceNode
 } from "@rumi/contracts";
-import { WORKSPACE_ICON_KEY } from "@rumi/contracts";
+import { WORKSPACE_ICON_KEY, fileTimeValue, isFileTimeProperty } from "@rumi/contracts";
 import {
   appShortcutPlatform,
   hasPrimaryModifier
 } from "../../lib/appShortcuts";
 import { blockDropTargetProps } from "../editor/migrated/blockDropTarget";
+import {
+  databasePropertyNames,
+  formatFileTime,
+  propertyLabel
+} from "../../lib/fileTimes";
 import { cn } from "../../lib/utils";
 import { DatabaseOptionEditor } from "../editor/DatabaseOptionEditor";
 import {
@@ -349,11 +354,11 @@ export function DatabaseView({
   );
   const columns = useMemo(() => {
     if (!result || !activeView) return [];
-    const available = new Set(Object.keys(result.schema.properties));
+    const available = new Set(databasePropertyNames(result.schema.properties));
     return activeView.columns.filter((column) => available.has(column));
   }, [activeView, result]);
   const hiddenProperties = useMemo(
-    () => Object.keys(result?.schema.properties ?? {}).filter(
+    () => databasePropertyNames(result?.schema.properties).filter(
       (property) => !columns.includes(property)
     ),
     [columns, result?.schema.properties]
@@ -562,7 +567,9 @@ export function DatabaseView({
         path: created.path,
         title: databaseRecordTitleFromPath(created.path),
         frontmatter: createdPage.frontmatter,
-        version: createdPage.version
+        version: createdPage.version,
+        createdAt: createdPage.createdAt ?? new Date().toISOString(),
+        changedAt: createdPage.changedAt ?? new Date().toISOString()
       };
       setResult((current) => current
         ? {
@@ -770,7 +777,7 @@ export function DatabaseView({
                 ...current,
                 records: current.records.map((candidate) =>
                   candidate.path === record.path
-                    ? { ...candidate, version: saved.version }
+                    ? { ...candidate, version: saved.version, changedAt: saved.changedAt }
                     : candidate
                 )
               }
@@ -1413,6 +1420,7 @@ export function DatabaseView({
                   resizing={resizingColumn?.property === "title"}
                   sorts={sorts}
                   hiddenProperties={hiddenProperties}
+                  sortableProperties={["title", ...databasePropertyNames(result?.schema.properties)]}
                   onShowProperty={(property) => setViewPropertyVisible(property, true)}
                   onSort={toggleSort}
                   onResizeStart={startColumnResize}
@@ -1420,7 +1428,7 @@ export function DatabaseView({
                 {columns.map((column) => (
                   <SortableHeader
                     key={column}
-                    label={column}
+                    label={propertyLabel(column)}
                     property={column}
                     width={databaseColumnWidth(columnWidths, column)}
                     resizing={resizingColumn?.property === column}
@@ -1430,10 +1438,12 @@ export function DatabaseView({
                     onShowProperty={(property) => setViewPropertyVisible(property, true)}
                     onSort={toggleSort}
                     onResizeStart={startColumnResize}
-                    onRename={(newName) => renameProperty(column, newName)}
-                    onChangeType={(type) => changePropertyType(column, type)}
                     onHide={() => setViewPropertyVisible(column, false)}
-                    onDelete={() => deleteProperty(column)}
+                    {...(isFileTimeProperty(column) ? {} : {
+                      onRename: (newName: string) => renameProperty(column, newName),
+                      onChangeType: (type: DatabasePropertyType) => changePropertyType(column, type),
+                      onDelete: () => deleteProperty(column)
+                    })}
                   />
                 ))}
                 <th className="w-12 min-w-12 max-w-12 border-y border-border bg-background px-2 py-1.5">
@@ -1445,6 +1455,8 @@ export function DatabaseView({
                     ]}
                     disabled={!result}
                     onCreate={addProperty}
+                    fileTimes={hiddenProperties.filter(isFileTimeProperty)}
+                    onShowFileTime={(property) => void setViewPropertyVisible(property, true)}
                     trigger={(
                       <button
                         type="button"
@@ -1501,7 +1513,14 @@ export function DatabaseView({
                       className="w-44 min-w-44 border-b border-border px-2 py-1"
                       style={databaseColumnStyle(columnWidths, column)}
                     >
-                      <PropertyCell
+                      {isFileTimeProperty(column) ? (
+                        <time
+                          className="block min-h-7 px-1 py-1 leading-5 text-muted-foreground"
+                          dateTime={fileTimeValue(record, column)}
+                        >
+                          {formatFileTime(fileTimeValue(record, column))}
+                        </time>
+                      ) : <PropertyCell
                         property={column}
                         definition={result?.schema.properties[column] ?? { type: "text" }}
                         value={record.frontmatter[column]}
@@ -1516,7 +1535,7 @@ export function DatabaseView({
                         onDeleteOption={(option) =>
                           updateOption(column, option, { action: "delete" })
                         }
-                      />
+                      />}
                     </td>
                   ))}
                   <td className="w-12 min-w-12 max-w-12 border-b border-border" />
@@ -1863,6 +1882,7 @@ function SortableHeader({
   definition,
   sorts,
   hiddenProperties,
+  sortableProperties = [],
   onSort,
   onResizeStart,
   onRename,
@@ -1878,6 +1898,8 @@ function SortableHeader({
   definition?: DatabasePropertyDefinition | undefined;
   sorts: DatabaseSort[];
   hiddenProperties: readonly string[];
+  /** Lists every sort, including those of hidden columns, in this header's menu. */
+  sortableProperties?: readonly string[];
   onSort: (property: string) => void;
   onResizeStart: (property: string, event: ReactPointerEvent<HTMLButtonElement>) => void;
   onRename?: ((newName: string) => Promise<boolean>) | undefined;
@@ -1892,7 +1914,7 @@ function SortableHeader({
   const [renameDraft, setRenameDraft] = useState(label);
   const [busy, setBusy] = useState(false);
   const schemaManageable = Boolean(definition && onRename && onChangeType && onHide && onDelete);
-  const manageable = schemaManageable || hiddenProperties.length > 0;
+  const manageable = schemaManageable || Boolean(onHide) || hiddenProperties.length > 0 || sortableProperties.length > 0;
 
   const commitRename = async () => {
     if (!onRename || busy) return;
@@ -1992,15 +2014,43 @@ function SortableHeader({
                       ))}
                     </DropdownMenuSubContent>
                   </DropdownMenuSub>
-                  <DropdownMenuItem onSelect={() => void onHide()}>
-                    <EyeSlash size={16} aria-hidden="true" />
-                    Hide in this view
-                  </DropdownMenuItem>
                 </>
+              )}
+              {onHide && (
+                <DropdownMenuItem onSelect={() => void onHide()}>
+                  <EyeSlash size={16} aria-hidden="true" />
+                  Hide in this view
+                </DropdownMenuItem>
+              )}
+              {sortableProperties.length > 0 && (
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>Sort by</DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="max-h-72 overflow-y-auto">
+                    {sortableProperties.map((candidate) => {
+                      const sorted = sorts.find((sort) => sort.property === candidate)?.direction;
+                      return (
+                        <DropdownMenuItem
+                          key={candidate}
+                          onSelect={(event) => {
+                            // Choosing again reverses the order, then clears it.
+                            event.preventDefault();
+                            onSort(candidate);
+                          }}
+                        >
+                          <span className="flex w-4 justify-center" aria-hidden="true">
+                            {sorted === "asc" ? <CaretUp size={12} /> : sorted === "desc" ? <CaretDown size={12} /> : null}
+                          </span>
+                          {propertyLabel(candidate)}
+                          {sorted && <span className="sr-only">{sorted === "asc" ? ", ascending" : ", descending"}</span>}
+                        </DropdownMenuItem>
+                      );
+                    })}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
               )}
               {hiddenProperties.length > 0 && (
                 <>
-                  {schemaManageable && <DropdownMenuSeparator />}
+                  {onHide && <DropdownMenuSeparator />}
                   <DropdownMenuSub>
                     <DropdownMenuSubTrigger>Show property</DropdownMenuSubTrigger>
                     <DropdownMenuSubContent className="max-h-72 overflow-y-auto">
@@ -2009,7 +2059,7 @@ function SortableHeader({
                           key={hiddenProperty}
                           onSelect={() => void onShowProperty(hiddenProperty)}
                         >
-                          {hiddenProperty}
+                          {propertyLabel(hiddenProperty)}
                         </DropdownMenuItem>
                       ))}
                     </DropdownMenuSubContent>

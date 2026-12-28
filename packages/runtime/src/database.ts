@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { fileTimeValue, isFileTimeProperty } from "@rumi/contracts";
 import type {
   DatabaseFilterGroup,
   DatabaseFilterItem,
@@ -16,6 +17,7 @@ import type {
   QueryDatabaseResult
 } from "@rumi/contracts";
 import { parseMarkdownFile } from "@rumi/markdown";
+import { fileTimes } from "./file-times";
 import {
   classifyFilePath,
   databaseConfigPathForDirectory,
@@ -90,6 +92,7 @@ export function queryDatabaseRecords(
   if (request.viewId && !view) {
     throw new DatabaseRequestError(`Database view does not exist: ${request.viewId}`);
   }
+  const dayOf = dayFormatter(request.timeZone);
   const savedFilters = view?.filters ?? [];
   const transientFilters = request.filters ?? [];
   const filtered =
@@ -99,11 +102,11 @@ export function queryDatabaseRecords(
           matchesFilterGroup(record, {
             filters: savedFilters,
             ...(view?.filterMode ? { filterMode: view.filterMode } : {})
-          })
+          }, dayOf)
           && matchesFilterGroup(record, {
             filters: transientFilters,
             ...(request.filterMode ? { filterMode: request.filterMode } : {})
-          })
+          }, dayOf)
         ));
   const sorts = request.sorts ?? view?.sorts ?? [];
 
@@ -124,14 +127,16 @@ export async function readDatabaseRecord(
   recordPath: string
 ): Promise<DatabaseRecord> {
   const normalizedRecordPath = ensureDatabaseRecordPath(databasePath, recordPath);
-  const content = await fs.readFile(resolveInsideRoot(rootPath, normalizedRecordPath), "utf8");
+  const absolutePath = resolveInsideRoot(rootPath, normalizedRecordPath);
+  const [content, stat] = await Promise.all([fs.readFile(absolutePath, "utf8"), fs.stat(absolutePath)]);
   const parsed = parseMarkdownFile(content);
 
   return {
     path: normalizedRecordPath,
     title: path.posix.basename(normalizedRecordPath, ".md"),
     frontmatter: parsed.frontmatter,
-    version: hashText(content)
+    version: hashText(content),
+    ...fileTimes(stat)
   };
 }
 
@@ -380,21 +385,51 @@ function isDatabaseSort(value: unknown): value is DatabaseSort {
   );
 }
 
-function matchesFilterGroup(record: DatabaseRecord, group: DatabaseFilterGroup): boolean {
+type DayOf = (timestamp: string) => string;
+
+/** The calendar day of a timestamp as `YYYY-MM-DD`, like the values of a date filter. */
+function dayFormatter(timeZone: string | undefined): DayOf {
+  let format: Intl.DateTimeFormat;
+  try {
+    format = new Intl.DateTimeFormat("en-US", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      ...(timeZone === undefined ? {} : { timeZone })
+    });
+  } catch {
+    throw new DatabaseRequestError(`Unknown time zone: ${String(timeZone)}`);
+  }
+  return (timestamp) => {
+    const parts = Object.fromEntries(
+      format.formatToParts(new Date(timestamp)).map(({ type, value }) => [type, value])
+    );
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  };
+}
+
+function matchesFilterGroup(record: DatabaseRecord, group: DatabaseFilterGroup, dayOf: DayOf): boolean {
   if (group.filters.length === 0) return true;
   return (group.filterMode ?? "and") === "and"
-    ? group.filters.every((filter) => matchesFilterItem(record, filter))
-    : group.filters.some((filter) => matchesFilterItem(record, filter));
+    ? group.filters.every((filter) => matchesFilterItem(record, filter, dayOf))
+    : group.filters.some((filter) => matchesFilterItem(record, filter, dayOf));
 }
 
-function matchesFilterItem(record: DatabaseRecord, filter: DatabaseFilterItem): boolean {
+function matchesFilterItem(record: DatabaseRecord, filter: DatabaseFilterItem, dayOf: DayOf): boolean {
   return isDatabaseFilterGroup(filter)
-    ? matchesFilterGroup(record, filter)
-    : matchesFilterRule(record, filter);
+    ? matchesFilterGroup(record, filter, dayOf)
+    : matchesFilterRule(record, filter, dayOf);
 }
 
-function matchesFilterRule(record: DatabaseRecord, filter: DatabaseFilterRule): boolean {
-  const value = filter.property === "title" ? record.title : record.frontmatter[filter.property];
+function recordValue(record: DatabaseRecord, property: string): unknown {
+  if (property === "title") return record.title;
+  return isFileTimeProperty(property) ? fileTimeValue(record, property) : record.frontmatter[property];
+}
+
+function matchesFilterRule(record: DatabaseRecord, filter: DatabaseFilterRule, dayOf: DayOf): boolean {
+  const value = isFileTimeProperty(filter.property)
+    ? dayOf(fileTimeValue(record, filter.property)!)
+    : recordValue(record, filter.property);
   const expected = filter.value;
 
   switch (filter.operator) {
@@ -419,9 +454,7 @@ function matchesFilterRule(record: DatabaseRecord, filter: DatabaseFilterRule): 
 
 function compareRecords(left: DatabaseRecord, right: DatabaseRecord, sorts: DatabaseSort[]): number {
   for (const sort of sorts) {
-    const leftValue = sort.property === "title" ? left.title : left.frontmatter[sort.property];
-    const rightValue = sort.property === "title" ? right.title : right.frontmatter[sort.property];
-    const comparison = compareValues(leftValue, rightValue);
+    const comparison = compareValues(recordValue(left, sort.property), recordValue(right, sort.property));
 
     if (comparison !== 0) {
       return sort.direction === "desc" ? -comparison : comparison;

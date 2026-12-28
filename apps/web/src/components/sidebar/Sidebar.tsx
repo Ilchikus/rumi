@@ -45,6 +45,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger
 } from "../ui/dropdown-menu";
+import { propertyLabel } from "../../lib/fileTimes";
 import { cn } from "../../lib/utils";
 import { blockDropTargetProps } from "../editor/migrated/blockDropTarget";
 import { WorkspaceIcon } from "../icons/WorkspaceIcon";
@@ -1095,7 +1096,7 @@ function TreeNode({
 function SidebarItemLabelList({ labels, properties }: SidebarItemLabels): ReactElement {
   return (
     <span className="flex max-w-[50%] shrink-0 items-center gap-1 overflow-hidden" data-sidebar-item-labels="">
-      {labels.map(({ property, type, values, checked }) => {
+      {labels.map(({ property, type, values, checked, detail }) => {
         if (type === "checkbox") {
           const label = `${property}: ${checked ? "yes" : "no"}`;
           return (
@@ -1117,7 +1118,7 @@ function SidebarItemLabelList({ labels, properties }: SidebarItemLabels): ReactE
           <span
             key={property}
             className="max-w-24 truncate text-xs text-muted-foreground"
-            title={`${property}: ${values.join(", ")}`}
+            title={`${propertyLabel(property)}: ${detail ?? values.join(", ")}`}
           >
             {values.join(", ")}
           </span>

@@ -73,7 +73,12 @@ import {
   isReservedPropertyName,
   type SetWorkspaceItemIconRequest
 } from "@rumi/contracts";
-import { DATABASE_PROPERTY_OPTION_COLORS } from "@rumi/contracts";
+import {
+  DATABASE_PROPERTY_OPTION_COLORS,
+  databasePropertyDefinition,
+  isFileTimeProperty,
+  reservedPropertyNameMessage
+} from "@rumi/contracts";
 import { parseMarkdownFile, rebaseMarkdownReferences, serializeMarkdownFile } from "@rumi/markdown";
 import {
   classifyFilePath,
@@ -95,6 +100,7 @@ import {
   normalizeDatabaseFilters,
   queryDatabaseRecords
 } from "./database";
+import { fileTimes } from "./file-times";
 import { RevisionStore } from "./revisions";
 import { WorkspacePresentationStore } from "./presentation";
 import {
@@ -495,7 +501,11 @@ export class WorkspaceRuntime {
   async openPage(inputPath: string): Promise<PageDocument> {
     const target = await this.resolvePageTarget(inputPath);
     const absolutePath = this.resolveAbsolutePath(target.path);
-    const content = await fs.readFile(absolutePath, "utf8");
+    const [content, stat, firstRevisions] = await Promise.all([
+      fs.readFile(absolutePath, "utf8"),
+      fs.stat(absolutePath),
+      this.revisions.firstRevisionTimes([target.path])
+    ]);
     const parsed = parseMarkdownFile(content);
     const database = target.kind === "page" ? await this.databaseContextForPage(target.path) : null;
     const pagePresentation = this.presentation.page(target.path);
@@ -508,6 +518,7 @@ export class WorkspaceRuntime {
       contentHash: hashText(content),
       frontmatterHash: hashJson(parsed.frontmatter),
       version: hashText(content),
+      ...fileTimes(stat, firstRevisions.get(target.path)),
       ...pagePresentation,
       ...(database ? { database } : {})
     };
@@ -574,6 +585,7 @@ export class WorkspaceRuntime {
     const nextContent = serializeMarkdownFile(request.frontmatter, request.markdownBody);
     await fs.mkdir(path.dirname(absolutePath), { recursive: true });
     await fs.writeFile(absolutePath, nextContent, "utf8");
+    const { changedAt } = fileTimes(await fs.stat(absolutePath));
     await this.workspaceIndex.indexPath(relPath);
 
     const nextHash = hashText(nextContent);
@@ -605,6 +617,7 @@ export class WorkspaceRuntime {
       path: relPath,
       version: nextHash,
       contentHash: nextHash,
+      changedAt,
       changedIndexes: ["workspace-content"],
       events: [event]
     };
@@ -963,8 +976,17 @@ export class WorkspaceRuntime {
     validateDatabaseFilterMode(request.filterMode);
     validateDatabaseQueryFilters(request.filters ?? []);
     validateDatabaseSorts(request.sorts ?? [], config.schema.properties, true);
-    const records = await this.workspaceIndex.databaseRecords(config.databasePath);
-    return queryDatabaseRecords(config, records, request);
+    const indexed = await this.workspaceIndex.databaseRecords(config.databasePath);
+    const firstRevisions = await this.revisions.firstRevisionTimes(indexed.map((record) => record.path));
+    const records = await Promise.all(indexed.map(async (record) => {
+      const stat = await fs.stat(this.resolveAbsolutePath(record.path)).catch((error: unknown) => {
+        // Deleted outside the app a moment ago; the index follows.
+        if (isNodeError(error) && error.code === "ENOENT") return null;
+        throw error;
+      });
+      return stat ? [{ ...record, ...fileTimes(stat, firstRevisions.get(record.path)) }] : [];
+    }));
+    return queryDatabaseRecords(config, records.flat(), request);
   }
 
   async createDatabaseRecord(
@@ -1031,6 +1053,9 @@ export class WorkspaceRuntime {
   ): Promise<SavePageResult> {
     const config = await loadDatabaseConfig(this.rootPath, request.databasePath);
     const recordPath = ensureDatabaseRecordPath(config.databasePath, request.recordPath);
+    if (isFileTimeProperty(request.property)) {
+      throw new DatabaseRequestError(`File times cannot be edited: ${request.property}`);
+    }
     const page = await this.openPage(recordPath);
     const frontmatter = { ...page.frontmatter };
 
@@ -1105,7 +1130,7 @@ export class WorkspaceRuntime {
     const property = request.property.trim();
 
     if (!property) throw new DatabaseRequestError("Database property name cannot be empty");
-    if (isReservedPropertyName(property)) throw reservedIconPropertyError();
+    if (isReservedPropertyName(property)) throw new DatabaseRequestError(reservedPropertyNameMessage(property));
     if (
       config.schema.properties[property] ||
       config.schema.unsupportedProperties.includes(property)
@@ -1192,7 +1217,6 @@ export class WorkspaceRuntime {
       throw new DatabaseRequestError(`Database view already exists: ${name}`);
     }
 
-    const availableProperties = new Set(Object.keys(config.schema.properties));
     if (
       !Array.isArray(request.columns)
       || request.columns.some((property) => typeof property !== "string")
@@ -1200,7 +1224,9 @@ export class WorkspaceRuntime {
       throw new DatabaseRequestError("Database view columns must be a property list");
     }
     const columns = [...new Set(request.columns)];
-    const unknownColumn = columns.find((property) => !availableProperties.has(property));
+    const unknownColumn = columns.find((property) => (
+      !isFileTimeProperty(property) && !Object.hasOwn(config.schema.properties, property)
+    ));
     if (unknownColumn) {
       throw new DatabaseRequestError(`Database property does not exist: ${unknownColumn}`);
     }
@@ -1560,7 +1586,7 @@ export class WorkspaceRuntime {
     }
 
     if (isReservedPropertyName(newName) && property !== newName) {
-      throw reservedIconPropertyError();
+      throw new DatabaseRequestError(reservedPropertyNameMessage(newName));
     }
 
     const allPropertyNames = new Set([
@@ -2396,12 +2422,6 @@ function compareDirectoryEntries(a: import("node:fs").Dirent, b: import("node:fs
   return a.name.localeCompare(b.name);
 }
 
-function reservedIconPropertyError(): DatabaseRequestError {
-  return new DatabaseRequestError(
-    `“${WORKSPACE_ICON_KEY}” is reserved for the item icon and cannot be a database property`
-  );
-}
-
 async function fileExists(filePath: string): Promise<boolean> {
   return fs
     .stat(filePath)
@@ -2621,9 +2641,7 @@ function validateDatabaseFilters(
     if (typeof filter.property !== "string" || typeof filter.operator !== "string") {
       throw new DatabaseRequestError("Database filter rule is invalid");
     }
-    const definition = filter.property === "title"
-      ? { type: "text" as const }
-      : properties[filter.property];
+    const definition = databasePropertyDefinition(filter.property, properties);
     if (!definition) {
       throw new DatabaseRequestError(`Database property does not exist: ${filter.property}`);
     }
@@ -2771,8 +2789,7 @@ function validateDatabaseSorts(
     }
     if (
       !allowUnknownProperties
-      && sort.property !== "title"
-      && !properties[sort.property]
+      && !databasePropertyDefinition(sort.property, properties)
     ) {
       throw new DatabaseRequestError(`Database property does not exist: ${sort.property}`);
     }

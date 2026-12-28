@@ -5,6 +5,7 @@ import {
   MAX_WORKSPACE_ICON_LENGTH,
   WORKSPACE_ICON_KEY,
   type DatabaseRecord,
+  type FileTimes,
   type FrontmatterRecord,
   type PageDocumentKind,
   type SearchWorkspaceRequest,
@@ -189,7 +190,7 @@ export class WorkspaceIndex {
     return { query, items };
   }
 
-  async databaseRecords(databasePath: string): Promise<DatabaseRecord[]> {
+  async databaseRecords(databasePath: string): Promise<Array<Omit<DatabaseRecord, keyof FileTimes>>> {
     await this.ensureBuilt();
     const normalized = normalizeWorkspacePath(databasePath);
     const rows = [...this.documents.values()]

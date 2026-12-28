@@ -23,6 +23,7 @@ import type {
   EditorToolbarMode,
   DatabasePropertyOptionColor,
   DatabasePropertyType,
+  FileTimeProperty,
   ImageAlignment,
   ImagePresentation,
   PageDocument,
@@ -40,6 +41,7 @@ import type {
   RumiBlockEditorHandle,
   RumiDocumentLink
 } from "./components/editor/RumiBlockEditor";
+import { readPageFileTimes, writePageFileTimes } from "./lib/fileTimes";
 import type { BlocksMoved } from "./components/editor/migrated/platform";
 import {
   bumpDatabaseRefreshRevision,
@@ -1341,6 +1343,18 @@ export function App(): ReactElement {
     () => mergeDatabaseRefreshRevisions(databaseRefreshRevisions, recordRefreshRevisions),
     [databaseRefreshRevisions, recordRefreshRevisions]
   );
+
+  const [pageFileTimes, setPageFileTimes] = useState<FileTimeProperty[]>([]);
+  useEffect(() => {
+    setPageFileTimes(readPageFileTimes(window.localStorage, workspaceRootPath));
+  }, [workspaceRootPath]);
+  const setPageFileTimeVisible = useCallback((property: FileTimeProperty, visible: boolean) => {
+    const current = readPageFileTimes(window.localStorage, workspaceRootPath);
+    writePageFileTimes(window.localStorage, workspaceRootPath, visible
+      ? [...current, property]
+      : current.filter((candidate) => candidate !== property));
+    setPageFileTimes(readPageFileTimes(window.localStorage, workspaceRootPath));
+  }, [workspaceRootPath]);
 
   const changePinnedNode = useCallback((node: WorkspaceNode, pinned: boolean) => {
     if (!workspaceRootPath || !isPinnableWorkspaceNode(node)) return;
@@ -2930,7 +2944,8 @@ export function App(): ReactElement {
           frontmatter: saveFrontmatter,
           markdownBody: saveBody,
           version: result.version,
-          contentHash: result.contentHash
+          contentHash: result.contentHash,
+          changedAt: result.changedAt
         };
 
         cacheResolvedPage(savedPage);
@@ -2950,7 +2965,8 @@ export function App(): ReactElement {
             const dirtyPage = {
               ...currentPage,
               version: result.version,
-              contentHash: result.contentHash
+              contentHash: result.contentHash,
+              changedAt: result.changedAt
             };
             pageRef.current = dirtyPage;
             setPage(dirtyPage);
@@ -3976,6 +3992,9 @@ export function App(): ReactElement {
                     frontmatter={page.frontmatter}
                     database={page.database}
                     onChange={updatePageFrontmatter}
+                    fileTimes={page}
+                    shownFileTimes={pageFileTimes}
+                    onSetFileTimeVisibility={setPageFileTimeVisible}
                     onCreateDatabaseProperty={createOpenPageDatabaseProperty}
                     onCreateDatabaseOption={createOpenPageDatabaseOption}
                     onChangeDatabaseOptionColor={(property, option, color) =>

@@ -115,3 +115,5 @@ Current gaps to account for:
   Keys that must still work need a document listener limited to the inactive state.
 - Saving a record publishes `page.changed` for its file, not a database change. Views of record
   properties outside the page have to listen for it.
+- A file's creation time is not when its page was created: copying or syncing a workspace resets it.
+  Use `fileTimes`, which also considers the last change and the first revision.

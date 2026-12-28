@@ -6,6 +6,7 @@ import { Plus } from "@phosphor-icons/react/dist/csr/Plus";
 import { Trash } from "@phosphor-icons/react/dist/csr/Trash";
 import type { DatabasePropertyDefinition, WorkspaceNode } from "@rumi/contracts";
 import { DatabaseFilterMenu, databaseFilterRuleCount } from "../database/DatabaseFilterMenu";
+import { databasePropertyNames, propertyLabel } from "../../lib/fileTimes";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -59,7 +60,7 @@ export function SidebarDatabaseDisplayDialog({
     return () => { current = false; };
   }, [api, databasePath]);
 
-  const names = Object.keys(properties ?? {});
+  const names = databasePropertyNames(properties ?? {});
   const filterCount = databaseFilterRuleCount(display.filters);
   const unsorted = ["title", ...names].filter((name) => !display.sorts.some((sort) => sort.property === name));
   const updateSort = (index: number, change: Partial<SidebarDatabaseDisplay["sorts"][number]>) => onChange({
@@ -85,9 +86,6 @@ export function SidebarDatabaseDisplayDialog({
           <div className="grid max-h-[60vh] gap-5 overflow-y-auto">
             <fieldset>
               <legend className="mb-1 text-xs font-semibold">Labels next to the title</legend>
-              {names.length === 0 && (
-                <p className="text-sm text-muted-foreground">This database has no properties yet.</p>
-              )}
               {names.map((name) => (
                 <label key={name} className="flex h-8 cursor-pointer items-center gap-2 rounded-md px-1 text-sm hover:bg-accent">
                   <input
@@ -102,7 +100,7 @@ export function SidebarDatabaseDisplayDialog({
                         : display.properties.includes(candidate))
                     })}
                   />
-                  <span className="min-w-0 truncate">{name}</span>
+                  <span className="min-w-0 truncate">{propertyLabel(name)}</span>
                 </label>
               ))}
             </fieldset>
@@ -120,7 +118,7 @@ export function SidebarDatabaseDisplayDialog({
                     >
                       {["title", ...names]
                         .filter((name) => name === sort.property || unsorted.includes(name))
-                        .map((name) => <option key={name} value={name}>{name === "title" ? "Name" : name}</option>)}
+                        .map((name) => <option key={name} value={name}>{propertyLabel(name)}</option>)}
                     </select>
                     <Button
                       type="button"

@@ -10,6 +10,8 @@ import type {
   DatabasePropertyDefinition,
   DatabasePropertyOption
 } from "@rumi/contracts";
+import { databasePropertyDefinition } from "@rumi/contracts";
+import { databasePropertyNames, propertyLabel } from "../../lib/fileTimes";
 import { cn } from "../../lib/utils";
 import {
   DatabaseOptionPill,
@@ -64,7 +66,7 @@ export function databaseFilterRuleComplete(
   rule: DatabaseFilterRule,
   properties: PropertyCatalog
 ): boolean {
-  const definition = rule.property === "title" ? { type: "text" as const } : properties[rule.property];
+  const definition = databasePropertyDefinition(rule.property, properties);
   if (!definition || !databaseFilterOperators(definition).includes(rule.operator)) return false;
   if (EMPTY_OPERATORS.has(rule.operator)) return true;
   if (rule.value === undefined || rule.value === "") return false;
@@ -117,9 +119,7 @@ export function databaseFilterRuleForProperty(
   property: string,
   properties: PropertyCatalog
 ): DatabaseFilterRule {
-  const definition = property === "title"
-    ? { type: "text" as const }
-    : properties[property] ?? { type: "text" as const };
+  const definition = databasePropertyDefinition(property, properties) ?? { type: "text" as const };
   return {
     property,
     operator: databaseFilterOperators(definition)[0] ?? "equals"
@@ -376,9 +376,7 @@ function FilterRuleEditor({
   onChange: (rule: DatabaseFilterRule) => void;
   onRemove: () => void;
 }): ReactElement {
-  const definition = rule.property === "title"
-    ? { type: "text" as const }
-    : properties[rule.property] ?? { type: "text" as const };
+  const definition = databasePropertyDefinition(rule.property, properties) ?? { type: "text" as const };
   const operators = databaseFilterOperators(definition);
 
   return (
@@ -392,9 +390,8 @@ function FilterRuleEditor({
           onChange(databaseFilterRuleForProperty(event.currentTarget.value, properties));
         }}
       >
-        <option value="title">Name</option>
-        {Object.keys(properties).map((property) => (
-          <option key={property} value={property}>{property}</option>
+        {["title", ...databasePropertyNames(properties)].map((property) => (
+          <option key={property} value={property}>{propertyLabel(property)}</option>
         ))}
       </select>
       <select

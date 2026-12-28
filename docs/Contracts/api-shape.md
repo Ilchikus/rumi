@@ -41,7 +41,8 @@ configuration domains, and returns the applied result. The official client never
 
 Opening a Markdown record directly inside a database includes its database path, schema, and schema
 version in the page response. This lets any client render typed record properties without querying
-or downloading every database record. Creating a select option is a versioned database-schema
+or downloading every database record. Page responses and database records include
+`createdAt` and `changedAt`, and a saved page returns its new `changedAt`. Creating a select option is a versioned database-schema
 command; the client does not write `.db.md` directly.
 
 Opening any page also includes its typed shared presentation and an independent presentation

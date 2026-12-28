@@ -5,6 +5,8 @@ import type {
   DatabaseSort,
   WorkspaceNode
 } from "@rumi/contracts";
+import { databasePropertyDefinition, isFileTimeProperty } from "@rumi/contracts";
+import { formatFileTime, recordPropertyValue } from "../../lib/fileTimes";
 import { databaseFilterRuleComplete } from "../database/DatabaseFilterMenu";
 
 /** How this browser lists one database in the sidebar. The database itself never changes. */
@@ -102,7 +104,7 @@ export function fittingSidebarDatabaseDisplay(
   display: SidebarDatabaseDisplay,
   properties: Properties
 ): SidebarDatabaseDisplay {
-  const exists = (property: string) => property === "title" || Object.hasOwn(properties, property);
+  const exists = (property: string) => databasePropertyDefinition(property, properties) !== undefined;
   const fitFilters = (filters: readonly DatabaseFilterItem[]): DatabaseFilterItem[] =>
     filters.flatMap((filter): DatabaseFilterItem[] => {
       if (!("filters" in filter)) return databaseFilterRuleComplete(filter, properties) ? [filter] : [];
@@ -111,7 +113,7 @@ export function fittingSidebarDatabaseDisplay(
     });
   const fitted = {
     ...display,
-    properties: display.properties.filter((property) => Object.hasOwn(properties, property)),
+    properties: display.properties.filter((property) => property !== "title" && exists(property)),
     sorts: display.sorts.filter((sort) => exists(sort.property)),
     filters: fitFilters(display.filters)
   };
@@ -174,6 +176,8 @@ export interface SidebarPropertyLabel {
   /** One entry for each option of a multi-select. */
   values: string[];
   checked?: boolean;
+  /** A fuller text than the label has room for. */
+  detail?: string;
 }
 
 /** The labels of one item. Properties without a value have none. */
@@ -183,9 +187,13 @@ export function sidebarPropertyLabels(
   properties: Properties
 ): SidebarPropertyLabel[] {
   return display.properties.flatMap((property): SidebarPropertyLabel[] => {
-    const type = properties[property]?.type;
+    const type = databasePropertyDefinition(property, properties)?.type;
     if (!type) return [];
-    const value = record.frontmatter[property];
+    const value = recordPropertyValue(record, property);
+    if (isFileTimeProperty(property)) {
+      const time = String(value);
+      return [{ property, type, values: [formatFileTime(time, "day")], detail: formatFileTime(time) }];
+    }
     if (type === "checkbox") return [{ property, type, values: [], checked: value === true }];
     const values = (Array.isArray(value) ? value : [value])
       .filter((entry) => typeof entry === "string" || typeof entry === "number" || typeof entry === "boolean")

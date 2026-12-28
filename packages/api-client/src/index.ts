@@ -273,7 +273,8 @@ export class RumiApiClient {
     return this.request<QueryDatabaseResult>("/api/database/query", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(request)
+      // Days of file times are the reader's days, wherever the server runs.
+      body: JSON.stringify({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...request })
     });
   }
 

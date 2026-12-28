@@ -45,7 +45,8 @@ function answer(request: QueryDatabaseRequest): QueryDatabaseResult {
       recordPage: { hiddenProperties: [] }, views: []
     },
     records: filtered.map((name) => ({
-      path: `Tasks/${name}.md`, title: name, version: "1", frontmatter: { due: due[name], status: "Open" }
+      path: `Tasks/${name}.md`, title: name, version: "1", frontmatter: { due: due[name], status: "Open" },
+      createdAt: "2026-03-01T12:00:00.000Z", changedAt: "2026-04-02T12:00:00.000Z"
     }))
   };
 }

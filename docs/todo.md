@@ -37,6 +37,7 @@
 - [x] `Cmd+F` already works as browser-native feature, let's keep that. But on `Cmd+Shift+F` i want to toggle the find-and-replace modal. good reference is how sublime text working in this regard. It should support regex and normal replacements, buttons to jump between occurences, replace next, replace all. this operation should be stored in the file's operations history to undo on Cmd+Z like any other change. ([task](Tasks/M07-068-find-and-replace.md))
 - [x] sometimes highlighted block(s) don't remove on delete keystroke ([task](Tasks/M07-067-delete-highlighted-blocks.md))
 - [x] [https://qs.ilchik.com/todo](https://qs.ilchik.com/todo) - double indent checkbox item lost it's block type on reload, i see literal `- []` instead of checkbox ([task](Tasks/M07-066-list-source-safety.md))
+- [x] created time and changed time available as properties throughout the app, with sort options ([task](Tasks/M07-071-created-and-changed-time.md))
 
 ## Backlog
 

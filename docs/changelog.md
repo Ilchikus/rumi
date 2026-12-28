@@ -9,6 +9,11 @@ entries go first; releases without meaningful product-behavior changes may be om
 - Databases in the sidebar can show properties as labels and sort and filter their items. Open
 **Sidebar display** in the database's menu. The settings stay in your browser and do not change the
 database for anyone else.
+- Added Created time and Changed time to every page and database item. Show them as table columns,
+sidebar labels or page properties, and sort and filter by them. They come from the file, so nothing
+is added to your Markdown.
+- Sort a database table by any property, even a hidden one, with **Sort by** in the Name column's
+menu.
 - Long databases list 50 items in the sidebar, with Show more for the rest. The open item stays
 visible below its parents while you scroll.
 - Move blocks to another page or database with **Move to…** in the block menu, with

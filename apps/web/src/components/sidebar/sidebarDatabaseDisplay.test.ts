@@ -15,7 +15,8 @@ import {
 
 const page = (name: string): WorkspaceNode => ({ path: `Tasks/${name}.md`, name: `${name}.md`, kind: "page" });
 const record = (name: string, frontmatter: DatabaseRecord["frontmatter"] = {}): DatabaseRecord => ({
-  path: `Tasks/${name}.md`, title: name, frontmatter, version: "1"
+  path: `Tasks/${name}.md`, title: name, frontmatter, version: "1",
+  createdAt: "2026-03-01T12:00:00.000Z", changedAt: "2026-04-02T12:00:00.000Z"
 });
 const display = (change: Partial<SidebarDatabaseDisplay>): SidebarDatabaseDisplay => ({
   ...EMPTY_SIDEBAR_DATABASE_DISPLAY, ...change
@@ -121,5 +122,25 @@ describe("sidebarPropertyLabels", () => {
       { property: "count", type: "number", values: ["0"] },
       { property: "due", type: "date", values: ["2026-12-28"] }
     ]);
+  });
+});
+
+describe("file times in the sidebar", () => {
+  const settings = display({
+    properties: ["file.changed"],
+    sorts: [{ property: "file.created", direction: "desc" }],
+    filters: [{ property: "file.changed", operator: "greater-than", value: "2026-01-01" }]
+  });
+
+  it("fit every database", () => {
+    expect(fittingSidebarDatabaseDisplay(settings, {})).toBe(settings);
+  });
+
+  it("are labels with the day, and the exact time as detail", () => {
+    const [label] = sidebarPropertyLabels(record("A"), settings, {});
+    expect(label).toMatchObject({ property: "file.changed", type: "date" });
+    expect(label!.values[0]).toContain("2026");
+    expect(label!.detail).toContain(label!.values[0]);
+    expect(label!.detail!.length).toBeGreaterThan(label!.values[0]!.length);
   });
 });

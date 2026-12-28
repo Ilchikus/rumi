@@ -26,9 +26,48 @@ export interface WorkspaceNode {
 export const WORKSPACE_ICON_KEY = "icon";
 export const MAX_WORKSPACE_ICON_LENGTH = 512;
 
-/** `icon` in any letter case is reserved and never an ordinary or database property. */
+/** When a Markdown file was created and last changed, as ISO timestamps. */
+export interface FileTimes {
+  createdAt: string;
+  changedAt: string;
+}
+
+/**
+ * Properties every page and database item has without storing them. They come
+ * from the file and its history, and can be shown, sorted, and filtered by, but
+ * not edited.
+ */
+export const FILE_TIME_PROPERTIES = ["file.created", "file.changed"] as const;
+export type FileTimeProperty = (typeof FILE_TIME_PROPERTIES)[number];
+
+export function isFileTimeProperty(name: string): name is FileTimeProperty {
+  return (FILE_TIME_PROPERTIES as readonly string[]).includes(name);
+}
+
+export function fileTimeValue(times: Partial<FileTimes>, property: FileTimeProperty): string | undefined {
+  return property === "file.created" ? times.createdAt : times.changedAt;
+}
+
+/** The logical `title`, file times, and the database's own properties. */
+export function databasePropertyDefinition(
+  property: string,
+  properties: Readonly<Record<string, DatabasePropertyDefinition>>
+): DatabasePropertyDefinition | undefined {
+  if (property === "title") return { type: "text" };
+  if (isFileTimeProperty(property)) return { type: "date" };
+  return Object.prototype.hasOwnProperty.call(properties, property) ? properties[property] : undefined;
+}
+
+/** Names, in any letter case, that never are an ordinary or database property. */
 export function isReservedPropertyName(name: string): boolean {
-  return name.trim().toLowerCase() === WORKSPACE_ICON_KEY;
+  const normalized = name.trim().toLowerCase();
+  return normalized === WORKSPACE_ICON_KEY || isFileTimeProperty(normalized);
+}
+
+export function reservedPropertyNameMessage(name: string): string {
+  return isFileTimeProperty(name.trim().toLowerCase())
+    ? `“${name.trim()}” is reserved for the file's own times.`
+    : `“${WORKSPACE_ICON_KEY}” is reserved for the item icon.`;
 }
 
 export interface SetWorkspaceItemIconRequest {
@@ -136,7 +175,7 @@ export interface DatabaseSchema {
   views: DatabaseView[];
 }
 
-export interface DatabaseRecord {
+export interface DatabaseRecord extends FileTimes {
   path: string;
   title: string;
   frontmatter: FrontmatterRecord;
@@ -169,6 +208,8 @@ export interface QueryDatabaseRequest {
   filters?: DatabaseFilterItem[];
   filterMode?: "and" | "or";
   sorts?: DatabaseSort[];
+  /** IANA time zone in which file times fall on a day. Defaults to the server's. */
+  timeZone?: string;
 }
 
 export interface QueryDatabaseResult {
@@ -431,7 +472,7 @@ export interface PagePresentation {
   images: Record<string, ImagePresentation>;
 }
 
-export interface PageDocument {
+export interface PageDocument extends Partial<FileTimes> {
   path: string;
   kind: PageDocumentKind;
   frontmatter: FrontmatterRecord;
@@ -546,6 +587,7 @@ export interface SavePageSavedResult {
   path: string;
   version: string;
   contentHash: string;
+  changedAt: string;
   changedIndexes: string[];
   events: RumiEvent[];
 }

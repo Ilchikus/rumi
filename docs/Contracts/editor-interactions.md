@@ -156,3 +156,6 @@ filesystem write.
   sidebar, following [Decision 030](../Decisions/030-sidebar-database-display-per-browser.md). A
   database lists 50 items, and **Show more** adds 50. The open item is always listed and sticks below
   its ancestors while the sidebar scrolls.
+- Created time and Changed time can be shown among the properties of a page from **From the file** in
+  the property menu. They are read-only, and showing or hiding one applies to all pages in that
+  browser. See [Decision 032](../Decisions/032-file-times-as-properties.md).

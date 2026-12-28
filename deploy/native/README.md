@@ -7,17 +7,17 @@ private to the Rumi service and outside workspaces.
 
 | Workspace | Recovered origin | Port | Runtime |
 | --- | --- | --- | --- |
-| vs.ilchik.com | Latest Mac VSquad copy | 3012 | 0.1.17 |
-| qs.ilchik.com | rumi-workspaces/qs | 3013 | 0.1.17 |
-| my.ilchik.com | rumi-workspaces/my | 3011 | 0.1.17 |
-| dev.rumi.md | rumi-new/docs | 3014 | 0.1.20 |
-| clickout.ilchik.com | rumi-workspaces/ClickOut | 3010 | 0.1.17 |
-| sandbox.rumi.md | Existing public sandbox | 3002 | 0.1.17 |
+| vs.ilchik.com | Latest Mac VSquad copy | 3012 | 0.1.20 (npm) |
+| qs.ilchik.com | rumi-workspaces/qs | 3013 | 0.1.20 (npm) |
+| my.ilchik.com | rumi-workspaces/my | 3011 | 0.1.20 (npm) |
+| dev.rumi.md | rumi-new/docs | 3014 | 0.1.20 (npm) |
+| clickout.ilchik.com | rumi-workspaces/ClickOut | 3010 | 0.1.20 (npm) |
+| sandbox.rumi.md | Existing public sandbox | 3002 | 0.1.20 (npm) |
 
 Password-protected instances retain their original auth state through --auth-state,
 avoiding credential resets when workspace paths change. The public sandbox retains
 its original no-login behavior. The old vsquad.ilchik.com and dev-docs.rumi.md
-hostnames remain aliases. No application release or new npm version is published.
+hostnames remain aliases.
 
 Native systemd units supervise the workspaces, public website and existing
 locally managed Cloudflare tunnel. Credentials live outside the repository in
@@ -25,6 +25,6 @@ locally managed Cloudflare tunnel. Credentials live outside the repository in
 hostname, targeting its native web listener on 3740. Database and application
 services are independent; no Docker or Compose is used.
 
-The development npm version was not available from the public registry. Its
-0.1.20 package was built from recovered source and installed from the local
-verified tarball in /srv/rumi/backups. The clean-install package smoke passed.
+All workspaces run the published npm package from /srv/rumi/runtime-0.1.20-npm. The runtime of each
+instance is set by RUMI_CLI in /srv/rumi/private/<workspace>.env, and by ExecStart in
+rumi-sandbox.service. Earlier runtimes stay in /srv/rumi for a rollback.
